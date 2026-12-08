@@ -78,6 +78,7 @@ const puck = new maplibregl.Marker({ element: el('div', { className: 'puck' }) }
 const destPin = new maplibregl.Marker({ element: el('div', { className: 'pin' }), anchor: 'bottom' });
 
 // ---------- location
+let centred = false;
 let pos = null, speed = null, heading = null, lastFix = null, watchId = null;
 const fixWaiters = [];
 function onFix(f) {
@@ -92,6 +93,7 @@ function onFix(f) {
   lastFix = next;
   pos = next;
   puck.setLngLat([pos.lng, pos.lat]).addTo(map);
+  if (!centred && !nav && !plan) { map.jumpTo({ center: [pos.lng, pos.lat], zoom: 15 }); centred = true; }
   while (fixWaiters.length) fixWaiters.shift()(pos);
   if (nav) navFix(step < 200 ? step : 0); // ignore GPS jumps in the distance
 }
@@ -110,7 +112,7 @@ function getPos(timeout = 12000) {
     setTimeout(() => reject(new Error('no fix')), timeout);
   });
 }
-navigator.permissions?.query({ name: 'geolocation' }).then((s) => { if (s.state === 'granted') watchGps(); }).catch(() => {});
+watchGps(); // the map starts where you are, so ask for location right away
 
 // ---------- home
 function renderHome() {
@@ -150,6 +152,8 @@ $('q').addEventListener('input', (e) => {
   clearTimeout(searchTimer);
   searchAbort?.abort();
   if (q.length < 3) { $('results').replaceChildren(); $('places').hidden = false; return; }
+  $('places').hidden = true;
+  $('results').replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: 'Keresés…' }));
   searchTimer = setTimeout(async () => {
     searchAbort = new AbortController();
     try {
@@ -161,7 +165,7 @@ $('q').addEventListener('input', (e) => {
         return b;
       }) : [el('p', { className: 'muted', style: 'margin:0', textContent: 'Nincs találat. Próbáld utcanévvel és várossal.' })]));
     } catch (err) {
-      if (err.name !== 'AbortError') $('results').replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: 'A keresés most nem elérhető. Ellenőrizd az internetet.' }));
+      if (err.name !== 'AbortError') $('results').replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: 'A keresés most nem elérhető. Ellenőrizd az internetet, és próbáld újra.' }));
     }
   }, 400);
 });
