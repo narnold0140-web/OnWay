@@ -1,11 +1,11 @@
 import { createDetector, metres, addHit } from './detect.js';
 import { cumulative, project, scoreRoute, labelRoutes, instruction, formatDist, formatDur, qualityColor, qualityWord } from './nav.js';
-import { search, routes as fetchRoutes } from './services.js';
+import { search, routes as osrmRoutes, trafficRoutes, trafficTiles } from './services.js';
 
 const STYLE = 'https://tiles.openfreemap.org/styles/dark';
 const FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const SZEGED = { lat: 46.253, lng: 20.1414 };
-const K = { potholes: 'onway.potholes.v1', sens: 'onway.sensitivity.v1', auto: 'onway.auto.v1', places: 'onway.places.v1', recent: 'onway.recent.v1' };
+const K = { potholes: 'onway.potholes.v1', sens: 'onway.sensitivity.v1', auto: 'onway.auto.v1', places: 'onway.places.v1', recent: 'onway.recent.v1', ttKey: 'onway.tomtom.v1' };
 
 const $ = (id) => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -19,6 +19,15 @@ let sensitivity = load(K.sens, 7);
 let autoDetect = load(K.auto, true);
 let places = load(K.places, {});
 let recent = load(K.recent, []);
+let ttKey = load(K.ttKey, '');
+// Live traffic when the user has a TomTom key; otherwise free routing without traffic.
+async function fetchRoutes(from, to) {
+  if (ttKey) {
+    try { return await trafficRoutes(from, to, ttKey); }
+    catch (err) { toast(err.message === 'key' ? 'A TomTom kulcs nem működik, forgalom nélkül tervezek.' : 'A forgalmi adat most nem elérhető, forgalom nélkül tervezek.'); }
+  }
+  return osrmRoutes(from, to);
+}
 const detector = createDetector({ threshold: 13 - sensitivity });
 
 // ---------- toast
@@ -52,6 +61,7 @@ const potholeData = () => ({
 });
 const sevColor = ['case', ['==', ['get', 'severity'], 'high'], '#FF5F57', '#F2C14E'];
 map.on('style.load', () => {
+  addTrafficLayer();
   map.addSource('routes', { type: 'geojson', data: routeData });
   map.addLayer({ id: 'routes-casing', type: 'line', source: 'routes', filter: ['==', ['get', 'sel'], 1], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0F1B26', 'line-width': 12 } });
   map.addLayer({ id: 'routes-line', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'sel'] },
@@ -60,6 +70,13 @@ map.on('style.load', () => {
   map.addLayer({ id: 'pothole-halo', type: 'circle', source: 'potholes', paint: { 'circle-radius': ['case', ['==', ['get', 'severity'], 'high'], 16, 12], 'circle-color': sevColor, 'circle-opacity': 0.18 } });
   map.addLayer({ id: 'pothole', type: 'circle', source: 'potholes', paint: { 'circle-radius': ['case', ['==', ['get', 'severity'], 'high'], 7, 5.5], 'circle-color': sevColor, 'circle-stroke-color': '#0F1B26', 'circle-stroke-width': 2 } });
 });
+function addTrafficLayer() {
+  if (map.getLayer('traffic')) map.removeLayer('traffic');
+  if (map.getSource('traffic')) map.removeSource('traffic');
+  if (!ttKey) return;
+  map.addSource('traffic', { type: 'raster', tiles: [trafficTiles(ttKey)], tileSize: 256 });
+  map.addLayer({ id: 'traffic', type: 'raster', source: 'traffic', paint: { 'raster-opacity': 0.75 } }, map.getLayer('routes-casing') ? 'routes-casing' : undefined);
+}
 function setRoutesOnMap(fc) { routeData = fc; map.getSource('routes')?.setData(fc); }
 function savePotholes() { save(K.potholes, potholes); map.getSource('potholes')?.setData(potholeData()); if (nav) rescoreNav(); }
 
@@ -208,11 +225,12 @@ function renderRoutes() {
     const r = o.route;
     const color = qualityColor(r.score);
     const note = r.hits.length ? `${r.hits.length} kátyú az úton` : 'nincs ismert kátyú';
+    const jam = r.delay >= 60 ? `, dugó +${Math.round(r.delay / 60)} perc` : r.delay === 0 && ttKey ? ', szabad út' : '';
     const head = el('div', { className: 'rrow' },
       el('span', { style: 'display:flex;align-items:center;gap:8px' }, el('span', { className: 'dot', style: `background:${color}` }), el('b', { textContent: o.label, style: 'font-weight:600' }),
         ...(o.recommended && plan.options.length > 1 ? [el('span', { className: 'badge', textContent: 'Ajánlott' })] : [])),
       el('b', { textContent: formatDur(r.duration), style: 'font-size:18px' }));
-    const meta = el('div', { className: 'rrow', style: 'font-size:12.5px' }, el('span', { className: 'muted', textContent: `${formatDist(r.distance)}, érk. ${clock(new Date(Date.now() + r.duration * 1000))}` }), el('span', { textContent: note, style: `color:${color}` }));
+    const meta = el('div', { className: 'rrow', style: 'font-size:12.5px' }, el('span', { className: 'muted', textContent: `${formatDist(r.distance)}, érk. ${clock(new Date(Date.now() + r.duration * 1000))}${jam}` }), el('span', { textContent: note, style: `color:${color}` }));
     const fill = el('span', { style: `width:${r.score}%;background:${color};animation-delay:${0.3 + i * 0.1}s` });
     const bar = el('div', { className: 'rrow' }, el('span', { className: 'muted', style: 'font-size:11.5px;width:62px', textContent: 'Útminőség' }), el('span', { className: 'bar' }, fill), el('b', { style: 'font-size:12px;width:48px;text-align:right', textContent: `${r.score}/100` }));
     const card = el('button', { className: 'rcard enter', style: `animation-delay:${i * 0.1}s` }, head, meta, bar);
@@ -244,7 +262,7 @@ async function startNav(option) {
   const motionAsk = autoDetect && typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function' ? DeviceMotionEvent.requestPermission() : null;
   nav = {
     option, dest: plan?.dest || null, label: option?.label, startTime: Date.now(), distance: 0, newCount: 0,
-    offCount: 0, lastReroute: 0, dismissed: new Set(), alertId: null, arrived: false,
+    offCount: 0, lastReroute: 0, lastTrafficCheck: Date.now(), dismissed: new Set(), alertId: null, arrived: false,
   };
   if (option) { setRoute(option.route); setRoutesOnMap({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: option.route.coords }, properties: { color: qualityColor(option.route.score), sel: 1 } }] }); }
   else { setRoutesOnMap(empty); destPin.remove(); }
@@ -297,6 +315,7 @@ function navFix(step) {
   const ins = instruction(step_);
   $('man-dist').textContent = formatDist(Math.max(0, (next >= 0 ? nav.stepAt[next] : nav.total) - along));
   $('man-text').textContent = step_.name ? `${ins.text}, ${step_.name}` : ins.text;
+  if (ttKey && Date.now() - nav.lastTrafficCheck > 120000) trafficCheck(along);
   setArrow(ins.angle);
   const left = nav.route.duration * (remaining / nav.total);
   $('eta-time').textContent = formatDur(left);
@@ -346,6 +365,22 @@ $('alert-no').addEventListener('click', () => {
   potholes = potholes.filter((x) => x.id !== id); savePotholes();
   nav?.dismissed.add(id); $('alert').hidden = true; toast('Kivettem a térképről.');
 });
+// Every 2 minutes: if traffic makes another way at least 3 minutes faster, switch to it.
+async function trafficCheck(along) {
+  nav.lastTrafficCheck = Date.now();
+  try {
+    const left = nav.route.duration * (1 - along / nav.total);
+    const raw = await trafficRoutes(pos, nav.dest, ttKey);
+    const scored = raw.map((r) => ({ ...r, ...scoreRoute(r.coords, potholes) }));
+    const labelled = labelRoutes(scored);
+    const pick = scored[(labelled.find((o) => o.label === nav.label) || labelled[0]).i];
+    if (nav && pick.duration < left - 180) {
+      setRoute(pick);
+      setRoutesOnMap({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: pick.coords }, properties: { color: qualityColor(nav.score), sel: 1 } }] });
+      toast(`Dugó miatt gyorsabb utat találtam, ${Math.round((left - pick.duration) / 60)} percet nyersz.`);
+    }
+  } catch { /* keep the current route */ }
+}
 async function reroute() {
   nav.lastReroute = Date.now();
   toast('Letértél az útról, új útvonalat tervezek.');
@@ -434,6 +469,13 @@ $('sens').addEventListener('input', (e) => {
   detector.setThreshold(13 - sensitivity);
   $('sens-label').textContent = sensWord(sensitivity);
   save(K.sens, sensitivity);
+});
+$('tt-key').value = ttKey;
+$('tt-key').addEventListener('change', (e) => {
+  ttKey = e.target.value.trim();
+  save(K.ttKey, ttKey);
+  if (map.isStyleLoaded()) addTrafficLayer();
+  toast(ttKey ? 'Forgalmi adat bekapcsolva.' : 'Forgalmi adat kikapcsolva.');
 });
 $('auto').addEventListener('change', (e) => { autoDetect = e.target.checked; save(K.auto, autoDetect); });
 $('open-settings').addEventListener('click', () => $('dlg-settings').showModal());

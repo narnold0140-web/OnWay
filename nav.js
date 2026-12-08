@@ -65,6 +65,7 @@ export function instruction(step) {
   const mod = m.modifier || 'straight';
   const side = SIDE[mod];
   const angle = ANGLE[mod] ?? 0;
+  if (step.text) return { text: step.text, angle: m.type === 'roundabout' ? null : angle };
   switch (m.type) {
     case 'depart': return { text: 'Indulj el', angle: 0 };
     case 'arrive': return { text: 'Megérkeztél', angle: 0 };

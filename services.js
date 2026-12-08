@@ -56,3 +56,36 @@ export async function routes(from, to) {
     steps: r.legs.flatMap((l) => l.steps),
   }));
 }
+
+// TomTom: routes with live traffic. Needs the user's own free API key.
+const TT_MODIFIER = (m) => {
+  if (/UTURN/.test(m)) return 'uturn';
+  const side = /LEFT/.test(m) ? 'left' : /RIGHT/.test(m) ? 'right' : null;
+  if (!side) return 'straight';
+  if (/SHARP/.test(m)) return `sharp ${side}`;
+  if (/BEAR|KEEP|SLIGHT/.test(m)) return `slight ${side}`;
+  return side;
+};
+export async function trafficRoutes(from, to, key) {
+  const params = new URLSearchParams({
+    key, traffic: 'true', maxAlternatives: '2', instructionsType: 'text', language: 'hu-HU',
+    routeRepresentation: 'polyline', computeTravelTimeFor: 'all', travelMode: 'car',
+  });
+  const res = await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${from.lat},${from.lng}:${to.lat},${to.lng}/json?${params}`);
+  if (res.status === 403 || res.status === 401) throw new Error('key');
+  if (!res.ok) throw new Error(`tomtom ${res.status}`);
+  const data = await res.json();
+  if (!data.routes?.length) throw new Error('no route');
+  return data.routes.map((r) => ({
+    coords: r.legs.flatMap((l) => l.points.map((p) => [p.longitude, p.latitude])),
+    duration: r.summary.travelTimeInSeconds,
+    distance: r.summary.lengthInMeters,
+    delay: r.summary.trafficDelayInSeconds || 0,
+    steps: (r.guidance?.instructions || []).map((i) => ({
+      maneuver: { type: /ROUNDABOUT/.test(i.maneuver) ? 'roundabout' : i.maneuver === 'ARRIVE' ? 'arrive' : i.maneuver === 'DEPART' ? 'depart' : 'turn', modifier: TT_MODIFIER(i.maneuver || ''), location: [i.point.longitude, i.point.latitude] },
+      name: '',
+      text: String(i.message || ''),
+    })),
+  }));
+}
+export const trafficTiles = (key) => `https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${encodeURIComponent(key)}&tileSize=256`;

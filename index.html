@@ -275,6 +275,10 @@ input[type=range]{accent-color:var(--accent);width:100%}
   </label>
   <p class="muted" style="margin:8px 0 0;font-size:13px">Ha túl sok hamis kátyút jelez, vedd lejjebb. Ha a valódiakat sem veszi észre, emeld.</p>
   <label style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;font-size:15px">Automatikus észlelés <input type="checkbox" id="auto" style="width:22px;height:22px;accent-color:var(--accent)"></label>
+  <label class="muted" style="display:flex;flex-direction:column;gap:8px;font-size:14px;margin-top:16px">Forgalmi adat (TomTom API-kulcs)
+    <input id="tt-key" type="text" autocomplete="off" spellcheck="false" placeholder="Illeszd be a kulcsot" style="height:46px;border-radius:12px;border:none;background:var(--surface);padding:0 12px;font-size:15px;color:var(--ink)">
+  </label>
+  <p class="muted" style="margin:6px 0 0;font-size:12.5px">Kulccsal az útvonal a valós forgalomhoz igazodik, és a térképen látszanak a dugók. Kulcs nélkül forgalom nélkül tervez.</p>
   <div class="row"><button class="secondary" id="forget-places">Mentett helyek törlése</button></div>
   <div class="row"><button class="secondary" id="clear">Minden kátyú törlése</button></div>
   <div class="row"><button class="primary" id="settings-close">Kész</button></div>

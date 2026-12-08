@@ -12,6 +12,8 @@
 - **Út összegzés:** megérte-e a kerülő, hány kátyút kerültél el
 - **Beállítások:** érzékenység, automatikus észlelés ki/be, adatok törlése
 
+- **Forgalom:** TomTom API-kulccsal (Beállítások) az útvonal a valós forgalomhoz igazodik, a térképen látszanak a dugók, és navigáció közben 2 percenként megnézi, van-e a dugó miatt gyorsabb út.
+
 A kátyúk egyelőre csak a saját telefonodon tárolódnak. Az útvonaltervezés (OSRM) és a keresés (Photon) ingyenes, nyilvános szolgáltatás, tesztelésre való.
 
 ## Közzététel GitHub Pages-en
