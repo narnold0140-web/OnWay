@@ -184,7 +184,7 @@ $('q').addEventListener('input', (e) => {
         return b;
       }) : [el('p', { className: 'muted', style: 'margin:0', textContent: 'Nincs találat. Próbáld utcanévvel és várossal.' })]));
     } catch (err) {
-      if (err.name !== 'AbortError') $('results').replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: 'A keresés most nem elérhető. Ellenőrizd az internetet, és próbáld újra.' }));
+      if (!searchAbort.signal.aborted) $('results').replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: `A keresés most nem elérhető. Próbáld újra. (${String(err.message).slice(0, 120)})` }));
     }
   }, 400);
 });

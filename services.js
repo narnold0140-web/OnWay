@@ -4,10 +4,19 @@ const PHOTON = 'https://photon.komoot.io/api/';
 
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 
+function timedFetch(url, signal, ms) {
+  const c = new AbortController();
+  const timer = setTimeout(() => c.abort(), ms);
+  signal?.addEventListener('abort', () => c.abort(), { once: true });
+  return fetch(url, { signal: c.signal })
+    .catch((err) => { throw signal?.aborted ? err : new Error(c.signal.aborted ? 'időtúllépés' : String(err.message || err)); })
+    .finally(() => clearTimeout(timer));
+}
+
 async function photon(q, near, signal) {
   const params = new URLSearchParams({ q, limit: '6' });
   if (near) { params.set('lat', String(near.lat)); params.set('lon', String(near.lng)); }
-  const res = await fetch(`${PHOTON}?${params}`, { signal });
+  const res = await timedFetch(`${PHOTON}?${params}`, signal, 5000);
   if (!res.ok) throw new Error(`photon ${res.status}`);
   const data = await res.json();
   return (data.features || []).map((f) => {
@@ -22,7 +31,7 @@ async function photon(q, near, signal) {
 async function nominatim(q, near, signal) {
   const params = new URLSearchParams({ q, format: 'jsonv2', limit: '6', 'accept-language': 'hu', addressdetails: '1' });
   if (near) params.set('viewbox', [near.lng - 0.6, near.lat + 0.4, near.lng + 0.6, near.lat - 0.4].join(','));
-  const res = await fetch(`${NOMINATIM}?${params}`, { signal });
+  const res = await timedFetch(`${NOMINATIM}?${params}`, signal, 7000);
   if (!res.ok) throw new Error(`nominatim ${res.status}`);
   const data = await res.json();
   return data.map((r) => {
@@ -36,16 +45,18 @@ async function nominatim(q, near, signal) {
 
 // Photon first; if it fails or finds nothing, Nominatim.
 export async function search(q, near, signal) {
+  let first = null;
   try {
     const list = await photon(q, near, signal);
     if (list.length) return list;
-  } catch (err) { if (err.name === 'AbortError') throw err; }
-  return nominatim(q, near, signal);
+  } catch (err) { if (signal?.aborted) throw err; first = err; }
+  try { return await nominatim(q, near, signal); }
+  catch (err) { if (signal?.aborted) throw err; throw new Error(`Photon: ${first?.message || 'nincs találat'}; Nominatim: ${err.message}`); }
 }
 
 export async function routes(from, to) {
   const url = `${OSRM}${from.lng},${from.lat};${to.lng},${to.lat}?alternatives=3&steps=true&geometries=geojson&overview=full`;
-  const res = await fetch(url);
+  const res = await timedFetch(url, null, 10000);
   if (!res.ok) throw new Error(`route ${res.status}`);
   const data = await res.json();
   if (data.code !== 'Ok' || !data.routes?.length) throw new Error('no route');
@@ -71,7 +82,7 @@ export async function trafficRoutes(from, to, key) {
     key, traffic: 'true', maxAlternatives: '2', instructionsType: 'text', language: 'hu-HU',
     routeRepresentation: 'polyline', computeTravelTimeFor: 'all', travelMode: 'car',
   });
-  const res = await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${from.lat},${from.lng}:${to.lat},${to.lng}/json?${params}`);
+  const res = await timedFetch(`https://api.tomtom.com/routing/1/calculateRoute/${from.lat},${from.lng}:${to.lat},${to.lng}/json?${params}`, null, 10000);
   if (!res.ok) {
     const body = (await res.text().catch(() => '')).slice(0, 120);
     throw new Error(`${res.status === 403 || res.status === 401 ? 'key' : 'tomtom'} HTTP ${res.status} ${body}`);
