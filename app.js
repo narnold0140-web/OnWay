@@ -388,7 +388,7 @@ function showAlert(p, dist) {
 $('alert-yes').addEventListener('click', () => {
   const p = potholes.find((x) => x.id === nav?.alertId);
   if (p) { p.count += 1; p.t = Date.now(); savePotholes(); }
-  nav?.dismissed.add(nav.alertId); $('alert').hidden = true; toast('Köszönöm, megerősítve.');
+  nav?.dismissed.add(nav.alertId); $('alert').hidden = true; toast('Megerősítve, köszönöm.');
 });
 $('alert-no').addEventListener('click', () => {
   const id = nav?.alertId;
@@ -501,7 +501,7 @@ $('sens').addEventListener('input', (e) => {
   save(K.sens, sensitivity);
 });
 $('tt-key').value = load(K.ttKey, '');
-$('tt-key').placeholder = 'Alapértelmezett kulcs használatban';
+
 $('tt-key').addEventListener('change', (e) => {
   save(K.ttKey, e.target.value.trim());
   ttKey = e.target.value.trim() || DEFAULT_TT_KEY;
@@ -512,7 +512,7 @@ $('tt-key').addEventListener('change', (e) => {
 $('diag').addEventListener('click', async () => {
   const out = $('diag-out');
   out.hidden = false;
-  const lines = [`Verzió: ${document.querySelector('script[src="app.js"]') ? 'v7' : '?'}`];
+  const lines = [];
   const show = () => { out.textContent = lines.join('\n'); };
   const check = async (name, fn) => {
     lines.push(`${name}: ellenőrzöm…`); show();
