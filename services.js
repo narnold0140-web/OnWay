@@ -105,7 +105,7 @@ export async function trafficRoutes(from, to, key, opts = {}) {
     routeRepresentation: 'polyline', computeTravelTimeFor: 'all', travelMode: opts.travelMode || 'car',
   });
   for (const a of opts.avoid || []) params.append('avoid', a);
-  for (const t of ['speedLimit', 'lanes', 'unpaved', 'tollRoad']) params.append('sectionType', t);
+  for (const t of ['speedLimit', 'lanes', 'unpaved', 'tollRoad', 'traffic']) params.append('sectionType', t);
   if (opts.departAt) params.set('departAt', opts.departAt.toISOString());
   const stops = [from, ...(opts.via ? [opts.via] : []), to].map((p) => `${p.lat},${p.lng}`).join(':');
   const res = await timedFetch(`${TT}/routing/1/calculateRoute/${stops}/json?${params}`, null, 10000);
@@ -122,6 +122,7 @@ export async function trafficRoutes(from, to, key, opts = {}) {
       delay: r.summary.trafficDelayInSeconds || 0,
       speed: byType('SPEED_LIMIT').map((s) => ({ from: s.startPointIndex, to: s.endPointIndex, kmh: s.maxSpeedLimitInKmh })).filter((s) => s.kmh),
       lanes: byType('LANES').map((s) => ({ from: s.startPointIndex, to: s.endPointIndex, lanes: (s.lanes || []).map((l) => ({ dirs: l.directions || [], follow: l.follow || null })) })),
+      jams: byType('TRAFFIC').map((s) => ({ from: s.startPointIndex, to: s.endPointIndex, mag: s.magnitudeOfDelay || 1 })),
       unpaved: byType('UNPAVED').length > 0,
       toll: byType('TOLL_ROAD').length > 0,
       steps: (r.guidance?.instructions || []).map((i) => ({
@@ -156,19 +157,30 @@ export async function incidents(box, key, future = false) {
 }
 
 // Petrol stations, parking or chargers near a route. points: [[lng, lat], ...]
-export const PLACE_TYPES = { fuel: { name: 'Benzinkút', cat: '7311' }, parking: { name: 'Parkoló', cat: '7369,7313' }, ev: { name: 'Elektromos töltő', cat: '7309' } };
+export const PLACE_TYPES = { fuel: { name: 'Benzinkút', q: 'petrol station', cat: '7311' }, parking: { name: 'Parkoló', q: 'parking', cat: '7369,7313' }, ev: { name: 'Elektromos töltő', q: 'electric vehicle station', cat: '7309' } };
 export async function alongRoute(points, type, key) {
   const step = Math.max(1, Math.ceil(points.length / 400));
   const route = { points: points.filter((_, i) => i % step === 0 || i === points.length - 1).map(([lon, lat]) => ({ lat, lon })) };
   const params = new URLSearchParams({ key, maxDetourTime: '600', limit: '10', categorySet: PLACE_TYPES[type].cat, language: 'hu-HU', spreadingMode: 'auto' });
-  const res = await fetch(`${TT}/search/2/searchAlongRoute/${encodeURIComponent(PLACE_TYPES[type].name)}.json?${params}`, {
+  const res = await fetch(`${TT}/search/2/searchAlongRoute/${encodeURIComponent(PLACE_TYPES[type].q)}.json?${params}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route }),
   });
   if (!res.ok) throw await ttError(res);
   const data = await res.json();
-  return (data.results || []).map((r) => ({
+  const list = (data.results || []).map((r) => ({
     name: String(r.poi?.name || PLACE_TYPES[type].name), sub: String(r.address?.freeformAddress || ''),
     lat: r.position.lat, lng: r.position.lon, detour: r.detourTime || 0,
+  }));
+  if (list.length) return list;
+  // Nothing within the detour limit: look around the next stretch of the route instead.
+  const ahead = route.points[Math.min(route.points.length - 1, Math.floor(route.points.length / 6))];
+  const near = new URLSearchParams({ key, lat: String(ahead.lat), lon: String(ahead.lon), radius: '8000', limit: '10', categorySet: PLACE_TYPES[type].cat, language: 'hu-HU' });
+  const res2 = await timedFetch(`${TT}/search/2/nearbySearch/.json?${near}`, null, 8000);
+  if (!res2.ok) throw await ttError(res2);
+  const d2 = await res2.json();
+  return (d2.results || []).map((r) => ({
+    name: String(r.poi?.name || PLACE_TYPES[type].name), sub: String(r.address?.freeformAddress || ''),
+    lat: r.position.lat, lng: r.position.lon, detour: null, dist: r.dist || null,
   }));
 }
 export const trafficTiles = (key) => `https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${encodeURIComponent(key)}&tileSize=256`;

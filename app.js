@@ -40,6 +40,7 @@ async function fetchRoutes(from, to, opts = {}) {
 
 // ---------- traffic incidents (accidents, closures, roadworks)
 let incidentList = [];
+let shownIncidents = new Set();
 const INCIDENT_COLOR = (cat) => (cat === 8 || cat === 1 ? '#FF5F57' : cat === 9 || cat === 7 ? '#F2C14E' : '#FF9A80');
 function boxOf(coordsList, pad = 0.01) {
   let b = [Infinity, Infinity, -Infinity, -Infinity];
@@ -59,7 +60,7 @@ async function loadIncidents(coordsList, future = false) {
 }
 const incidentData = () => ({
   type: 'FeatureCollection',
-  features: incidentList.flatMap((i) => [
+  features: incidentList.filter((i) => shownIncidents.has(i.id)).flatMap((i) => [
     ...(i.line ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: i.line }, properties: { id: i.id, color: INCIDENT_COLOR(i.cat) } }] : []),
     { type: 'Feature', geometry: { type: 'Point', coordinates: i.pts[0] }, properties: { id: i.id, color: INCIDENT_COLOR(i.cat) } },
   ]),
@@ -73,6 +74,12 @@ function routeIncidents(coords, cum) {
     if (hits.length) out.push({ inc: i, along: Math.min(...hits.map((h) => h.along)) });
   }
   return out.sort((a, b) => a.along - b.along);
+}
+function showIncidents(ids) { shownIncidents = new Set(ids); map.getSource('incidents')?.setData(incidentData()); }
+// Slowdowns on the route itself, coloured by how bad they are.
+function setJams(route) {
+  const features = (route?.jams || []).map((j) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: route.coords.slice(j.from, j.to + 1) }, properties: { color: j.mag >= 3 ? '#FF5F57' : '#F2C14E' } }));
+  map.getSource('jams')?.setData({ type: 'FeatureCollection', features });
 }
 function incidentSummary(list) {
   const counts = {};
@@ -112,11 +119,12 @@ const potholeData = () => ({
 });
 const sevColor = ['case', ['==', ['get', 'severity'], 'high'], '#FF5F57', '#F2C14E'];
 map.on('style.load', () => {
-  addTrafficLayer();
   map.addSource('routes', { type: 'geojson', data: routeData });
   map.addLayer({ id: 'routes-casing', type: 'line', source: 'routes', filter: ['==', ['get', 'sel'], 1], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0F1B26', 'line-width': 12 } });
   map.addLayer({ id: 'routes-line', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'sel'] },
     paint: { 'line-color': ['get', 'color'], 'line-width': ['case', ['==', ['get', 'sel'], 1], 7, 4], 'line-opacity': ['case', ['==', ['get', 'sel'], 1], 1, 0.45] } });
+  map.addSource('jams', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addLayer({ id: 'jams', type: 'line', source: 'jams', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 7 } });
   map.addSource('incidents', { type: 'geojson', data: incidentData() });
   map.addLayer({ id: 'incident-line', type: 'line', source: 'incidents', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-dasharray': [1, 1.5], 'line-opacity': 0.85 } });
   map.addLayer({ id: 'incident', type: 'circle', source: 'incidents', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 8, 'circle-color': ['get', 'color'], 'circle-stroke-color': '#0F1B26', 'circle-stroke-width': 3 } });
@@ -124,13 +132,6 @@ map.on('style.load', () => {
   map.addLayer({ id: 'pothole-halo', type: 'circle', source: 'potholes', paint: { 'circle-radius': ['case', ['==', ['get', 'severity'], 'high'], 16, 12], 'circle-color': sevColor, 'circle-opacity': 0.18 } });
   map.addLayer({ id: 'pothole', type: 'circle', source: 'potholes', paint: { 'circle-radius': ['case', ['==', ['get', 'severity'], 'high'], 7, 5.5], 'circle-color': sevColor, 'circle-stroke-color': '#0F1B26', 'circle-stroke-width': 2 } });
 });
-function addTrafficLayer() {
-  if (map.getLayer('traffic')) map.removeLayer('traffic');
-  if (map.getSource('traffic')) map.removeSource('traffic');
-  if (!ttKey) return;
-  map.addSource('traffic', { type: 'raster', tiles: [trafficTiles(ttKey)], tileSize: 256 });
-  map.addLayer({ id: 'traffic', type: 'raster', source: 'traffic', paint: { 'raster-opacity': 0.75 } }, map.getLayer('routes-casing') ? 'routes-casing' : undefined);
-}
 function setRoutesOnMap(fc) { routeData = fc; map.getSource('routes')?.setData(fc); }
 function savePotholes() { save(K.potholes, potholes); map.getSource('potholes')?.setData(potholeData()); if (nav) rescoreNav(); }
 
@@ -333,6 +334,8 @@ function renderRoutes() {
   });
   $('route-list').replaceChildren(...cards);
   const chosen = plan.options[plan.sel];
+  setJams(chosen.route);
+  showIncidents(plan.options.flatMap((o) => routeIncidents(o.route.coords, o.route.cum).map((h) => h.inc.id)));
   $('start-label').textContent = `Indulás: ${chosen.label}`;
   $('start-nav').disabled = false;
   setRoutesOnMap({ type: 'FeatureCollection', features: plan.options.map((o, i) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: o.route.coords }, properties: { color: qualityColor(o.route.score), sel: i === plan.sel ? 1 : 0 } })) });
@@ -345,7 +348,7 @@ $('depart').addEventListener('change', (e) => {
   openRoutes(plan.dest);
 });
 $('depart-now').addEventListener('click', () => { $('depart').value = ''; $('depart-now').hidden = true; plan.departAt = null; openRoutes(plan.dest); });
-$('routes-back').addEventListener('click', () => { setRoutesOnMap(empty); destPin.remove(); show('home'); });
+$('routes-back').addEventListener('click', () => { setJams(null); showIncidents([]); setRoutesOnMap(empty); destPin.remove(); show('home'); });
 document.querySelectorAll('[data-save]').forEach((b) => b.addEventListener('click', () => {
   if (!plan) return;
   places = { ...places, [b.dataset.save]: plan.dest };
@@ -366,7 +369,7 @@ async function startNav(option) {
     offCount: 0, lastReroute: 0, lastTrafficCheck: Date.now(), lastIncidents: Date.now(), dismissed: new Set(), alertId: null, alertKind: null, arrived: false, via: null, overLimit: false,
   };
   if (option) { setRoute(option.route); setRoutesOnMap({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: option.route.coords }, properties: { color: qualityColor(option.route.score), sel: 1 } }] }); }
-  else { setRoutesOnMap(empty); destPin.remove(); }
+  else { setRoutesOnMap(empty); destPin.remove(); setJams(null); showIncidents([]); }
   show('nav');
   following = true;
   $('n-auto').textContent = autoDetect ? 'Be' : 'Ki';
@@ -396,6 +399,8 @@ function rescoreNav() {
   nav.hits = s.hits;
   nav.score = s.score;
   nav.incHits = routeIncidents(nav.route.coords, nav.cum);
+  showIncidents(nav.incHits.map((h) => h.inc.id));
+  setJams(nav.route);
 }
 // Index of the route point just behind `along` (binary search on the cumulative distances).
 function pointIndex(along) {
@@ -575,10 +580,10 @@ document.querySelectorAll('[data-along]').forEach((b) => b.addEventListener('cli
     const ahead = nav.route.coords.slice(pointIndex(pos ? project(nav.route.coords, nav.cum, pos).along : 0));
     const list = await alongRoute(ahead.length > 1 ? ahead : nav.route.coords, type, ttKey);
     $('along-list').replaceChildren(...(list.length ? list.map((r) => {
-      const row = el('button', { className: 'item' }, el('span', { style: 'flex:1' }, el('b', { textContent: r.name }), el('small', { textContent: `+${Math.max(1, Math.round(r.detour / 60))} perc kerülő${r.sub ? `, ${r.sub}` : ''}` })));
+      const row = el('button', { className: 'item' }, el('span', { style: 'flex:1' }, el('b', { textContent: r.name }), el('small', { textContent: `${r.detour != null ? `+${Math.max(1, Math.round(r.detour / 60))} perc kerülő` : `kb. ${formatDist(r.dist || 0)}-re az útvonaltól`}${r.sub ? `, ${r.sub}` : ''}` })));
       row.addEventListener('click', () => { nav.via = r; $('dlg-along').close(); toast(`Útvonal ezen át: ${r.name}`); reroute(true); });
       return row;
-    }) : [el('p', { className: 'muted', style: 'margin:0', textContent: `Nincs ${PLACE_TYPES[type].name.toLowerCase()} 10 perces kerülőn belül.` })]));
+    }) : [el('p', { className: 'muted', style: 'margin:0', textContent: `Nem találtam ${PLACE_TYPES[type].name.toLowerCase()}t az útvonal közelében.` })]));
   } catch (err) {
     $('along-list').replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: `A keresés most nem sikerült. (${String(err.message).slice(0, 80)})` }));
   }
@@ -596,7 +601,7 @@ function endNav(arrived) {
   window.removeEventListener('devicemotion', onMotion);
   wakeLock?.release?.(); wakeLock = null;
   map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
-  setRoutesOnMap(empty); destPin.remove();
+  setRoutesOnMap(empty); destPin.remove(); setJams(null); showIncidents([]);
   $('n-speed').style.color = '';
 
   $('sum-title').textContent = arrived ? 'Megérkeztél' : n.option ? 'Út vége' : 'Kátyúgyűjtés vége';
@@ -652,7 +657,6 @@ $('tt-key').value = load(K.ttKey, '');
 $('tt-key').addEventListener('change', (e) => {
   save(K.ttKey, e.target.value.trim());
   ttKey = e.target.value.trim() || DEFAULT_TT_KEY;
-  if (map.isStyleLoaded()) addTrafficLayer();
   toast('Forgalmi kulcs frissítve.');
 });
 // Checks each outside service and shows what works, so problems can be reported in words.
