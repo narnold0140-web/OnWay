@@ -91,3 +91,24 @@ export function formatDur(s) {
   const min = Math.max(1, Math.round(s / 60));
   return min < 60 ? `${min} perc` : `${Math.floor(min / 60)} óra ${min % 60} perc`;
 }
+
+// Odometer that ignores GPS noise: it measures from a fixed reference point and only counts
+// once you have clearly moved away from it, so standing still adds nothing.
+export function createOdometer({ maxAccuracy = 35, maxSpeed = 70 } = {}) {
+  let ref = null;
+  return {
+    reset() { ref = null; },
+    // fix: { lat, lng, t (ms), accuracy (m) }; returns metres to add
+    step(fix) {
+      if (fix.accuracy > maxAccuracy) return 0;
+      if (!ref) { ref = fix; return 0; }
+      const d = metresBetween(ref, fix);
+      const dt = Math.max(0.001, (fix.t - ref.t) / 1000);
+      if (d / dt > maxSpeed) { ref = fix; return 0; } // a jump, not driving
+      if (d < Math.max(8, fix.accuracy * 0.6)) return 0;
+      ref = fix;
+      return d;
+    },
+  };
+}
+const metresBetween = (a, b) => metres(a, b);

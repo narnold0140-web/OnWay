@@ -1,5 +1,5 @@
 import { createDetector, metres, addHit } from './detect.js';
-import { cumulative, project, scoreRoute, labelRoutes, instruction, formatDist, formatDur, qualityColor, qualityWord } from './nav.js';
+import { cumulative, project, scoreRoute, labelRoutes, instruction, formatDist, formatDur, qualityColor, qualityWord, createOdometer } from './nav.js';
 import { search, routes as osrmRoutes, trafficRoutes, trafficTiles, incidents as fetchIncidents, alongRoute, PLACE_TYPES } from './services.js';
 
 const STYLE = 'https://tiles.openfreemap.org/styles/dark';
@@ -159,6 +159,7 @@ const destPin = new maplibregl.Marker({ element: el('div', { className: 'pin' })
 
 // ---------- location
 let centred = false;
+const odometer = createOdometer();
 let pos = null, speed = null, heading = null, lastFix = null, watchId = null;
 const fixWaiters = [];
 function onFix(f) {
@@ -175,7 +176,8 @@ function onFix(f) {
   puck.setLngLat([pos.lng, pos.lat]).addTo(map);
   if (!centred && !nav && !plan) { map.jumpTo({ center: [pos.lng, pos.lat], zoom: 15 }); centred = true; }
   while (fixWaiters.length) fixWaiters.shift()(pos);
-  if (nav) navFix(step < 200 ? step : 0); // ignore GPS jumps in the distance
+  const moved = odometer.step({ ...next, accuracy: f.coords.accuracy ?? 20 });
+  if (nav) navFix(moved);
 }
 function onGeoError(err) {
   toast(err.code === 1 ? 'Helyadat nélkül nem tudok navigálni. Engedélyezd a böngésző beállításaiban.' : 'Nem találom a helyed. Próbáld szabad ég alatt.');
@@ -390,6 +392,7 @@ function setRoute(route) {
   nav.route = route;
   nav.cum = cumulative(route.coords);
   nav.total = nav.cum[nav.cum.length - 1];
+  nav.lastAlong = null;
   nav.stepAt = route.steps.map((s) => project(route.coords, nav.cum, { lat: s.maneuver.location[1], lng: s.maneuver.location[0] }).along);
   rescoreNav();
 }
@@ -431,7 +434,14 @@ function showLanes(along) {
     return box;
   }));
 }
-function navFix(step) {
+function navFix(gpsStep) {
+  let step = gpsStep;
+  if (nav.route) {
+    // On the route, progress along it is the most accurate distance; off it, the GPS odometer counts.
+    const { off, along } = project(nav.route.coords, nav.cum, pos);
+    if (off <= 25 && nav.lastAlong != null) step = Math.max(0, Math.min(300, along - nav.lastAlong));
+    nav.lastAlong = off <= 25 ? Math.max(along, nav.lastAlong ?? 0) : null;
+  }
   nav.distance += step;
   $('n-speed').textContent = speed != null ? `${Math.round(speed * 3.6)} km/h` : '–';
   if (following) {
