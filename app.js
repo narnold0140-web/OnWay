@@ -7,7 +7,7 @@ const DAY_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const SZEGED = { lat: 46.253, lng: 20.1414 };
 // Bump together with CACHE in sw.js, so the settings show which version is running.
-const APP_VERSION = '20 (térkép-nézetek)';
+const APP_VERSION = '21 (új helyzetjelölő)';
 const K = { potholes: 'onway.potholes.v1', sens: 'onway.sensitivity.v1', auto: 'onway.auto.v1', places: 'onway.places.v1', recent: 'onway.recent.v1', ttKey: 'onway.tomtom.v1', prefs: 'onway.prefs.v1' };
 
 const $ = (id) => document.getElementById(id);
@@ -168,7 +168,28 @@ map.on('click', 'incident', (e) => {
     ...(i.road ? [el('div', { className: 'muted', style: 'font-size:12.5px;margin-top:2px', textContent: i.road })] : []));
   new maplibregl.Popup({ closeButton: false, offset: 12 }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
 });
-const puck = new maplibregl.Marker({ element: el('div', { className: 'puck' }) });
+const puckEl = el('div', { className: 'puck' });
+puckEl.innerHTML = '<span class="halo"></span><span class="dot"></span><svg class="arrow" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 4 L33 34 L20 27 L7 34 Z" fill="#FFFFFF" stroke="#0F1B26" stroke-width="2.5" stroke-linejoin="round"/><path d="M20 4 L20 27 L7 34 Z" fill="#DDE8EF"/></svg>';
+// flat on the map and turned with it, so the arrow points the way you drive in 2D and 3D
+const puck = new maplibregl.Marker({ element: puckEl, rotationAlignment: 'map', pitchAlignment: 'map' });
+let puckAt = null, puckAnim = 0;
+// glide the marker to each new fix instead of jumping, in step with the camera
+function movePuck(to) {
+  const from = puckAt || to;
+  const t0 = performance.now(), dur = puckAt ? 900 : 0;
+  cancelAnimationFrame(puckAnim);
+  const tick = (now) => {
+    const k = dur ? Math.min(1, (now - t0) / dur) : 1;
+    puckAt = { lng: from.lng + (to.lng - from.lng) * k, lat: from.lat + (to.lat - from.lat) * k };
+    puck.setLngLat([puckAt.lng, puckAt.lat]);
+    if (k < 1) puckAnim = requestAnimationFrame(tick);
+  };
+  puck.addTo(map);
+  puckAnim = requestAnimationFrame(tick);
+  const moving = heading != null && speed != null && speed > 1.5;
+  puckEl.classList.toggle('heading', moving);
+  if (moving) puck.setRotation(heading);
+}
 const destPin = new maplibregl.Marker({ element: el('div', { className: 'pin' }), anchor: 'bottom' });
 const viaEl = el('div', { className: 'via-pin' });
 viaEl.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v14M3 20h12M14 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-3-3M7 8h4"/></svg>';
@@ -194,7 +215,7 @@ function onFix(f) {
   heading = f.coords.heading != null && Number.isFinite(f.coords.heading) ? f.coords.heading : heading;
   lastFix = next;
   pos = next;
-  puck.setLngLat([pos.lng, pos.lat]).addTo(map);
+  movePuck(pos);
   if (!centred && !nav && !plan) { map.jumpTo({ center: [pos.lng, pos.lat], zoom: 15 }); centred = true; updateMapStyle(); }
   while (fixWaiters.length) fixWaiters.shift()(pos);
   const gpsSpeed = f.coords.speed != null && Number.isFinite(f.coords.speed) && f.coords.speed >= 0 ? f.coords.speed : null;
@@ -472,7 +493,7 @@ function navFix(gpsStep) {
   if (following && !overview) {
     let toTurn = null;
     if (nav.route && nav.lastAlong != null) { const nx = nav.stepAt.find((a, i) => i > 0 && a > nav.lastAlong + 5); if (nx != null) toTurn = nx - nav.lastAlong; }
-    const cam = { center: [pos.lng, pos.lat], zoom: navZoom(speed != null ? speed * 3.6 : 0, toTurn), pitch: view3d ? 55 : 0, duration: 800 };
+    const cam = { center: [pos.lng, pos.lat], zoom: navZoom(speed != null ? speed * 3.6 : 0, toTurn), pitch: view3d ? 55 : 0, duration: 900, easing: (t) => t, padding: navPadding(0.5) };
     if (northUp) cam.bearing = 0;
     else if (heading != null && speed > 2) cam.bearing = heading;
     map.easeTo(cam);
@@ -612,6 +633,13 @@ function onMotion(e) {
   toast(potholes.length > before ? (hit.severity === 'high' ? 'Mély kátyút rögzítettem.' : 'Kátyút rögzítettem.') : 'Ismert kátyú, megerősítve.');
 }
 map.on('dragstart', () => { if (nav) following = false; });
+// Map padding between the top card and the bottom sheet; `lift` moves the centre that share of the free area down.
+function navPadding(lift = 0) {
+  const top = ($('v-nav').querySelector('.man')?.getBoundingClientRect().bottom || 120) + 12;
+  const bottom = ($('v-nav').querySelector('.sheet')?.offsetHeight || 200) + 12;
+  const free = Math.max(0, window.innerHeight - top - bottom);
+  return { top: top + free * lift, bottom, left: 20, right: 70 };
+}
 function updateViewButtons() {
   $('view-3d').textContent = view3d ? '3D' : '2D';
   $('view-3d').setAttribute('aria-label', view3d ? 'Váltás 2D nézetre' : 'Váltás 3D nézetre');
@@ -631,7 +659,7 @@ $('view-overview').addEventListener('click', () => {
   if (!coords.length) return;
   const b = new maplibregl.LngLatBounds();
   for (const c of coords) b.extend(c);
-  map.fitBounds(b, { padding: { top: 220, left: 40, right: 80, bottom: document.querySelector('#v-nav .sheet').offsetHeight + 30 }, bearing: 0, pitch: 0, duration: 800 });
+  map.fitBounds(b, { padding: { ...navPadding(0), top: navPadding(0).top + 40 }, bearing: 0, pitch: 0, duration: 800 });
 });
 map.on('rotate', () => { if (nav && !northUp) $('view-north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });
 $('nav-along').addEventListener('click', () => {
@@ -681,7 +709,7 @@ function endNav(arrived) {
   nav = null;
   window.removeEventListener('devicemotion', onMotion);
   wakeLock?.release?.(); wakeLock = null;
-  map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
+  map.easeTo({ pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 500 });
   setRoutesOnMap(empty); destPin.remove(); viaPin.remove(); setJams(null); showIncidents([]);
   $('n-speed').style.color = '';
 

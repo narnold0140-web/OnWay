@@ -72,7 +72,7 @@ h1,h2{margin:0;text-wrap:balance}
 .lanes{display:flex;gap:4px;margin-top:6px}
 .lane{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;background:rgba(255,255,255,.06);color:var(--muted)}
 .lane.on{background:var(--accent);color:var(--on-accent)}
-.stat .limit{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#fff;color:#111;box-shadow:inset 0 0 0 3.5px #E5302A;font-size:12px;font-weight:700;margin-left:6px;vertical-align:middle}
+.limit{position:absolute;left:16px;bottom:calc(var(--bottom) + 196px);display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:#fff;color:#111;box-shadow:inset 0 0 0 5px #E5302A,0 6px 16px rgba(0,0,0,.4);font-size:18px;font-weight:700;letter-spacing:-.03em}
 .set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;font-size:15px}
 .set-row input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}
 .set-row select{height:40px;border-radius:10px;border:none;background:var(--surface);color:var(--ink);padding:0 10px;font:inherit;font-size:15px}
@@ -92,7 +92,7 @@ h1,h2{margin:0;text-wrap:balance}
 .side .icon-btn[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
 #view-north[aria-pressed=true] path{fill:currentColor;stroke:currentColor}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.stat{background:var(--card);border-radius:14px;padding:10px 12px}
+.stat{position:relative;background:var(--card);border-radius:14px;padding:10px 12px}
 .stat span{display:block;font-size:12px;color:var(--muted)}
 .stat b{font-size:18px;font-weight:700}
 /* summary */
@@ -113,8 +113,13 @@ dialog h2{font-size:20px;margin-bottom:12px}
 dialog .row{display:flex;gap:8px;margin-top:14px}
 dialog .row>*{flex:1}
 input[type=range]{accent-color:var(--accent);width:100%}
-.puck{width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px var(--good)}
-.puck::after{content:"";position:absolute;inset:-14px;border-radius:50%;background:rgba(95,211,154,.25);animation:pulse 2s ease-out infinite}
+.puck{width:48px;height:48px;display:grid;place-items:center}
+.puck .halo{position:absolute;inset:6px;border-radius:50%;background:rgba(95,211,154,.22);animation:pulse 2.4s ease-out infinite}
+.puck .dot{width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px var(--good),0 2px 8px rgba(0,0,0,.45)}
+.puck .arrow{display:none;width:40px;height:40px;filter:drop-shadow(0 3px 6px rgba(0,0,0,.5))}
+.puck.heading .dot{display:none}
+.puck.heading .arrow{display:block}
+.puck.heading .halo{inset:2px;background:rgba(95,211,154,.18)}
 .via-pin{width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;box-shadow:0 0 0 3px var(--bg),0 4px 12px rgba(0,0,0,.4)}
 .pin{width:22px;height:22px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--ink);box-shadow:0 0 0 3px var(--bg)}
 .maplibregl-popup-content{background:var(--sheet);color:var(--ink);border-radius:14px;font:14px Rubik,system-ui,sans-serif;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
@@ -233,6 +238,7 @@ input[type=range]{accent-color:var(--accent);width:100%}
     </div>
     <div class="btns"><button id="alert-yes">Még ott van</button><button id="alert-no">Már nincs</button></div>
   </div>
+  <span class="limit" id="n-limit" hidden aria-label="Sebességkorlát"></span>
   <div class="side">
     <button class="icon-btn float" id="nav-report" aria-label="Kátyú jelzése" style="color:var(--accent)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     <button class="icon-btn float" id="nav-along" aria-label="Benzinkút, parkoló, töltő az útvonal mentén" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v14M3 20h12M14 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-3-3M7 8h4"/></svg></button>
@@ -247,7 +253,7 @@ input[type=range]{accent-color:var(--accent);width:100%}
       <button class="ring" id="end-nav" style="height:44px;padding:0 18px;border-radius:12px;background:var(--surface);font-weight:600">Befejezés</button>
     </div>
     <div class="stats">
-      <div class="stat"><span>Sebesség</span><b id="n-speed">–</b><span class="limit" id="n-limit" hidden aria-label="Sebességkorlát"></span></div>
+      <div class="stat"><span>Sebesség</span><b id="n-speed">–</b></div>
       <div class="stat"><span>Új kátyú</span><b id="n-new">0</b></div>
       <div class="stat"><span>Auto-észlelés</span><b id="n-auto">Be</b></div>
     </div>
