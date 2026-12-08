@@ -92,6 +92,8 @@ h1,h2{margin:0;text-wrap:balance}
 .side.folded .side-tools{opacity:0;transform:translateY(12px) scale(.9);pointer-events:none;height:0;overflow:hidden}
 .side.folded #side-toggle svg{transform:rotate(180deg)}
 .nav-sheet{padding:6px 16px calc(var(--bottom) + 8px);gap:10px}
+/* iOS home-screen apps can leave a strip below fixed panels; the panel colour continues past the edge to cover it */
+.sheet::after{content:"";position:absolute;left:0;right:0;top:100%;height:240px;background:inherit;pointer-events:none}
 .nav-sheet .stats{gap:6px}
 .nav-sheet .stat{padding:7px 10px}
 .nav-sheet .stat b{font-size:16px}
