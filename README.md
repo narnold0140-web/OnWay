@@ -8,6 +8,11 @@ Navigáció, ami az útminőséget is figyelembe veszi. Webes app (PWA): vezeté
 - Több útvonalat ajánl, mindegyiket útminőség-pontszámmal, amit a rögzített kátyúkból számol. A zöld jó, a sárga közepes, a piros rossz utat jelent. Az útvonalak neve Kíméletes, Kiegyensúlyozott és Leggyorsabb.
 - Navigáció közben magyarul mondja a következő manővert, mutatja a távolságot és az érkezési időt. 250 méterrel a kátyú előtt szól, ilyenkor jelezheted, hogy „Még ott van” vagy „Már nincs”. Ha letérsz az útról, újratervez.
 - A forgalmat a TomTom adataiból veszi: a térképen látszanak a dugók, és navigáció közben 2 percenként megnézi, van-e gyorsabb út.
+- A térképen látszanak a balesetek, lezárások és útépítések. Az útvonalkártya jelzi, ha egy út ilyenen vagy földúton, fizetős szakaszon visz át, navigáció közben pedig 1 km-rel előtte szól.
+- Az indulás későbbre is tervezhető: ilyenkor a várható forgalommal és a tervezett lezárásokkal számol.
+- Navigáció közben mutatja a sebességkorlátot (gyorshajtásnál rezeg), és kereszteződés előtt a javasolt sávot.
+- Útközben kereshetsz benzinkutat, parkolót vagy elektromos töltőt legfeljebb 10 perc kerülővel, és az útvonal érinti a kiválasztottat.
+- A beállításokban megadható a jármű (autó, motor, kisteherautó, teherautó), és kerülhetők a földutak, a fizetős utak és az autópályák.
 - Kb. 15 km/h fölött magától észleli a kátyúkat, a „Kátyút látok” gombbal kézzel is jelezhetsz.
 - A „Csak vezetek” mód útvonal nélkül gyűjti a kátyúkat.
 - Út végén összegzi, mennyi idő volt a kerülő, és hány kátyút kerültél el.

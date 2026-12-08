@@ -67,15 +67,23 @@ h1,h2{margin:0;text-wrap:balance}
 .bar{flex:1;height:6px;border-radius:3px;background:#243849;overflow:hidden}
 .bar>span{display:block;height:6px;border-radius:3px;transform-origin:left;animation:grow .8s var(--ease) backwards}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
-.chip{height:36px;padding:0 12px;border-radius:999px;background:var(--card);font-size:13px;font-weight:500}
+.chip{height:36px;padding:0 12px;border-radius:999px;background:var(--card);font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px}
+.chip input{border:none;background:transparent;color:var(--ink);font:inherit;font-size:13px;color-scheme:dark;max-width:170px}
+.lanes{display:flex;gap:4px;margin-top:6px}
+.lane{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;background:rgba(255,255,255,.06);color:var(--muted)}
+.lane.on{background:var(--accent);color:var(--on-accent)}
+.stat .limit{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#fff;color:#111;box-shadow:inset 0 0 0 3.5px #E5302A;font-size:12px;font-weight:700;margin-left:6px;vertical-align:middle}
+.set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;font-size:15px}
+.set-row input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}
+.set-row select{height:40px;border-radius:10px;border:none;background:var(--surface);color:var(--ink);padding:0 10px;font:inherit;font-size:15px}
 /* nav */
 .man{position:absolute;top:calc(var(--top) + 14px);left:16px;right:16px;border-radius:22px;padding:14px;display:flex;align-items:center;gap:14px;background:var(--surface)}
 .man .arrow{width:56px;height:56px;border-radius:16px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;flex:none}
 .man .arrow svg{transition:transform .3s var(--ease)}
 .man b{font-size:28px;font-weight:700;letter-spacing:-.02em;display:block}
 .man span{font-size:14px;color:#C5D3DE}
-.pill{position:absolute;top:calc(var(--top) + 118px);left:16px;border-radius:999px;padding:7px 12px;font-size:13px;display:flex;gap:8px;align-items:center}
-.alert{position:absolute;top:calc(var(--top) + 166px);left:16px;right:16px;border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:12px;background:var(--surface);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07),0 10px 30px rgba(0,0,0,.45);animation:drop .4s var(--ease) backwards}
+.pill{position:absolute;top:calc(var(--top) + 134px);left:16px;border-radius:999px;padding:7px 12px;font-size:13px;display:flex;gap:8px;align-items:center}
+.alert{position:absolute;top:calc(var(--top) + 182px);left:16px;right:16px;border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:12px;background:var(--surface);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07),0 10px 30px rgba(0,0,0,.45);animation:drop .4s var(--ease) backwards}
 .alert .btns{display:flex;gap:8px}
 .alert .btns button{flex:1;height:44px;border-radius:12px;background:var(--line);font-weight:600}
 .alert .btns button+button{background:transparent;box-shadow:inset 0 0 0 1px var(--line);font-weight:500}
@@ -192,6 +200,10 @@ input[type=range]{accent-color:var(--accent);width:100%}
   <div class="sheet">
     <div class="rrow"><h2 style="font-size:20px;font-weight:600" id="routes-title">Útvonalak</h2></div>
     <div id="route-list" style="display:flex;flex-direction:column;gap:8px"><p class="muted" style="margin:0">Útvonalat tervezek…</p></div>
+    <div class="chips">
+      <label class="chip ring">Indulás: <input type="datetime-local" id="depart" aria-label="Indulás időpontja (üresen most)"></label>
+      <button class="chip ring" id="depart-now" hidden>Inkább most</button>
+    </div>
     <div class="chips" id="save-chips">
       <button class="chip ring" data-save="home">Mentés otthonként</button>
       <button class="chip ring" data-save="work">Mentés munkahelyként</button>
@@ -207,7 +219,7 @@ input[type=range]{accent-color:var(--accent);width:100%}
 <section class="view" id="v-nav" aria-label="Navigáció" hidden>
   <div class="man float">
     <div class="arrow" id="man-icon"><svg id="man-arrow" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V5M6 11l6-6 6 6"/></svg></div>
-    <div><b id="man-dist">–</b><span id="man-text">Keresem a helyed…</span></div>
+    <div><b id="man-dist">–</b><span id="man-text">Keresem a helyed…</span><div class="lanes" id="lanes" hidden aria-label="Ajánlott sáv"></div></div>
   </div>
   <div class="pill float" id="ahead"><span class="dot" id="ahead-dot" style="background:var(--good);width:8px;height:8px"></span><span id="ahead-text">Figyelem az utat</span></div>
   <div class="alert" id="alert" hidden>
@@ -219,6 +231,7 @@ input[type=range]{accent-color:var(--accent);width:100%}
   </div>
   <div class="side">
     <button class="icon-btn float" id="nav-report" aria-label="Kátyú jelzése" style="color:var(--accent)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button class="icon-btn float" id="nav-along" aria-label="Benzinkút, parkoló, töltő az útvonal mentén" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v14M3 20h12M14 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-3-3M7 8h4"/></svg></button>
     <button class="icon-btn float" id="recenter" aria-label="Követés a térképen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
   </div>
   <div class="sheet">
@@ -227,7 +240,7 @@ input[type=range]{accent-color:var(--accent);width:100%}
       <button class="ring" id="end-nav" style="height:44px;padding:0 18px;border-radius:12px;background:var(--surface);font-weight:600">Befejezés</button>
     </div>
     <div class="stats">
-      <div class="stat"><span>Sebesség</span><b id="n-speed">–</b></div>
+      <div class="stat"><span>Sebesség</span><b id="n-speed">–</b><span class="limit" id="n-limit" hidden aria-label="Sebességkorlát"></span></div>
       <div class="stat"><span>Új kátyú</span><b id="n-new">0</b></div>
       <div class="stat"><span>Auto-észlelés</span><b id="n-auto">Be</b></div>
     </div>
@@ -261,6 +274,16 @@ input[type=range]{accent-color:var(--accent);width:100%}
   </div>
 </section>
 
+<!-- ALONG THE ROUTE -->
+<dialog id="dlg-along">
+  <h2>Útközben</h2>
+  <p class="muted" style="margin:0;font-size:14px">Legfeljebb 10 perc kerülővel, az útvonal mentén.</p>
+  <div class="row"><button class="secondary ring" data-along="fuel">Benzinkút</button><button class="secondary ring" data-along="parking">Parkoló</button></div>
+  <div class="row"><button class="secondary ring" data-along="ev">Elektromos töltő</button></div>
+  <div class="list" id="along-list" style="margin-top:12px;max-height:40vh;overflow-y:auto"></div>
+  <div class="row"><button class="secondary" id="along-close">Bezárás</button></div>
+</dialog>
+
 <!-- REPORT -->
 <dialog id="dlg-report">
   <h2>Milyen kátyút látsz?</h2>
@@ -277,6 +300,13 @@ input[type=range]{accent-color:var(--accent);width:100%}
   </label>
   <p class="muted" style="margin:8px 0 0;font-size:13px">Ha túl sok hamis kátyút jelez, vedd lejjebb. Ha a valódiakat sem veszi észre, emeld.</p>
   <label style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;font-size:15px">Automatikus észlelés <input type="checkbox" id="auto" style="width:22px;height:22px;accent-color:var(--accent)"></label>
+  <label class="set-row">Jármű
+    <select id="vehicle"><option value="car">Személyautó</option><option value="motorcycle">Motor</option><option value="van">Kisteherautó</option><option value="truck">Teherautó</option></select>
+  </label>
+  <label class="set-row">Földutak kerülése <input type="checkbox" id="av-unpaved"></label>
+  <label class="set-row">Fizetős utak kerülése <input type="checkbox" id="av-toll"></label>
+  <label class="set-row">Autópálya kerülése <input type="checkbox" id="av-motorway"></label>
+  <label class="set-row">Figyelmeztetés gyorshajtásnál <input type="checkbox" id="speed-warn"></label>
   <label class="muted" style="display:flex;flex-direction:column;gap:8px;font-size:14px;margin-top:16px">Forgalmi adat (TomTom API-kulcs)
     <input id="tt-key" type="text" autocomplete="off" spellcheck="false" placeholder="Saját kulcs (nem kötelező)" style="height:46px;border-radius:12px;border:none;background:var(--surface);padding:0 12px;font-size:15px;color:var(--ink)">
   </label>

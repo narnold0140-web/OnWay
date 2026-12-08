@@ -68,8 +68,9 @@ export async function search(q, near, signal, key) {
   catch (err) { if (signal?.aborted) throw err; throw new Error(`Photon: ${first?.message || 'nincs találat'}; Nominatim: ${err.message}`); }
 }
 
-export async function routes(from, to) {
-  const url = `${OSRM}${from.lng},${from.lat};${to.lng},${to.lat}?alternatives=3&steps=true&geometries=geojson&overview=full`;
+export async function routes(from, to, via) {
+  const pts = [from, ...(via ? [via] : []), to].map((p) => `${p.lng},${p.lat}`).join(';');
+  const url = `${OSRM}${pts}?alternatives=${via ? 'false' : '3'}&steps=true&geometries=geojson&overview=full`;
   const res = await timedFetch(url, null, 10000);
   if (!res.ok) throw new Error(`route ${res.status}`);
   const data = await res.json();
@@ -91,28 +92,83 @@ const TT_MODIFIER = (m) => {
   if (/BEAR|KEEP|SLIGHT/.test(m)) return `slight ${side}`;
   return side;
 };
-export async function trafficRoutes(from, to, key) {
+const TT = 'https://api.tomtom.com';
+const ttError = async (res) => {
+  const body = (await res.text().catch(() => '')).slice(0, 120);
+  return new Error(`${res.status === 403 || res.status === 401 ? 'key' : 'tomtom'} HTTP ${res.status} ${body}`);
+};
+
+// opts: { via, avoid: ['unpavedRoads', ...], departAt: Date, travelMode: 'car' | 'motorcycle' | 'van' | 'truck' }
+export async function trafficRoutes(from, to, key, opts = {}) {
   const params = new URLSearchParams({
-    key, traffic: 'true', maxAlternatives: '2', instructionsType: 'text', language: 'hu-HU',
-    routeRepresentation: 'polyline', computeTravelTimeFor: 'all', travelMode: 'car',
+    key, traffic: 'true', maxAlternatives: opts.via ? '0' : '2', instructionsType: 'text', language: 'hu-HU',
+    routeRepresentation: 'polyline', computeTravelTimeFor: 'all', travelMode: opts.travelMode || 'car',
   });
-  const res = await timedFetch(`https://api.tomtom.com/routing/1/calculateRoute/${from.lat},${from.lng}:${to.lat},${to.lng}/json?${params}`, null, 10000);
-  if (!res.ok) {
-    const body = (await res.text().catch(() => '')).slice(0, 120);
-    throw new Error(`${res.status === 403 || res.status === 401 ? 'key' : 'tomtom'} HTTP ${res.status} ${body}`);
-  }
+  for (const a of opts.avoid || []) params.append('avoid', a);
+  for (const t of ['speedLimit', 'lanes', 'unpaved', 'tollRoad']) params.append('sectionType', t);
+  if (opts.departAt) params.set('departAt', opts.departAt.toISOString());
+  const stops = [from, ...(opts.via ? [opts.via] : []), to].map((p) => `${p.lat},${p.lng}`).join(':');
+  const res = await timedFetch(`${TT}/routing/1/calculateRoute/${stops}/json?${params}`, null, 10000);
+  if (!res.ok) throw await ttError(res);
   const data = await res.json();
   if (!data.routes?.length) throw new Error('no route');
-  return data.routes.map((r) => ({
-    coords: r.legs.flatMap((l) => l.points.map((p) => [p.longitude, p.latitude])),
-    duration: r.summary.travelTimeInSeconds,
-    distance: r.summary.lengthInMeters,
-    delay: r.summary.trafficDelayInSeconds || 0,
-    steps: (r.guidance?.instructions || []).map((i) => ({
-      maneuver: { type: /ROUNDABOUT/.test(i.maneuver) ? 'roundabout' : i.maneuver === 'ARRIVE' ? 'arrive' : i.maneuver === 'DEPART' ? 'depart' : 'turn', modifier: TT_MODIFIER(i.maneuver || ''), location: [i.point.longitude, i.point.latitude] },
-      name: '',
-      text: String(i.message || ''),
-    })),
+  return data.routes.map((r) => {
+    const sections = r.sections || [];
+    const byType = (t) => sections.filter((s) => s.sectionType === t);
+    return {
+      coords: r.legs.flatMap((l) => l.points.map((p) => [p.longitude, p.latitude])),
+      duration: r.summary.travelTimeInSeconds,
+      distance: r.summary.lengthInMeters,
+      delay: r.summary.trafficDelayInSeconds || 0,
+      speed: byType('SPEED_LIMIT').map((s) => ({ from: s.startPointIndex, to: s.endPointIndex, kmh: s.maxSpeedLimitInKmh })).filter((s) => s.kmh),
+      lanes: byType('LANES').map((s) => ({ from: s.startPointIndex, to: s.endPointIndex, lanes: (s.lanes || []).map((l) => ({ dirs: l.directions || [], follow: l.follow || null })) })),
+      unpaved: byType('UNPAVED').length > 0,
+      toll: byType('TOLL_ROAD').length > 0,
+      steps: (r.guidance?.instructions || []).map((i) => ({
+        maneuver: { type: /ROUNDABOUT/.test(i.maneuver) ? 'roundabout' : i.maneuver === 'ARRIVE' ? 'arrive' : i.maneuver === 'DEPART' ? 'depart' : 'turn', modifier: TT_MODIFIER(i.maneuver || ''), location: [i.point.longitude, i.point.latitude] },
+        name: '',
+        text: String(i.message || ''),
+      })),
+    };
+  });
+}
+
+const INCIDENT_NAMES = { 1: 'Baleset', 2: 'Köd', 3: 'Veszélyes útviszonyok', 4: 'Eső', 5: 'Jegesedés', 6: 'Torlódás', 7: 'Sávlezárás', 8: 'Útlezárás', 9: 'Útépítés', 10: 'Erős szél', 11: 'Elöntött út', 14: 'Lerobbant jármű' };
+export const incidentName = (cat) => INCIDENT_NAMES[cat] || 'Közlekedési esemény';
+
+// Accidents, closures, roadworks and more inside a box [minLng, minLat, maxLng, maxLat].
+export async function incidents(box, key, future = false) {
+  const fields = '{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,events{description},from,to,delay,startTime,endTime}}}';
+  const params = new URLSearchParams({ key, bbox: box.join(','), fields, language: 'hu-HU', timeValidityFilter: future ? 'present,future' : 'present' });
+  const res = await timedFetch(`${TT}/traffic/services/5/incidentDetails?${params}`, null, 8000);
+  if (!res.ok) throw await ttError(res);
+  const data = await res.json();
+  return (data.incidents || []).map((f) => {
+    const p = f.properties || {};
+    const g = f.geometry || {};
+    const pts = g.type === 'Point' ? [g.coordinates] : g.coordinates || [];
+    return {
+      id: String(p.id), cat: p.iconCategory, name: incidentName(p.iconCategory),
+      text: String(p.events?.[0]?.description || ''), road: [p.from, p.to].filter(Boolean).map(String).join(' – '),
+      delay: p.delay || 0, pts, line: g.type === 'LineString' ? g.coordinates : null,
+    };
+  });
+}
+
+// Petrol stations, parking or chargers near a route. points: [[lng, lat], ...]
+export const PLACE_TYPES = { fuel: { name: 'Benzinkút', cat: '7311' }, parking: { name: 'Parkoló', cat: '7369,7313' }, ev: { name: 'Elektromos töltő', cat: '7309' } };
+export async function alongRoute(points, type, key) {
+  const step = Math.max(1, Math.ceil(points.length / 400));
+  const route = { points: points.filter((_, i) => i % step === 0 || i === points.length - 1).map(([lon, lat]) => ({ lat, lon })) };
+  const params = new URLSearchParams({ key, maxDetourTime: '600', limit: '10', categorySet: PLACE_TYPES[type].cat, language: 'hu-HU', spreadingMode: 'auto' });
+  const res = await fetch(`${TT}/search/2/searchAlongRoute/${encodeURIComponent(PLACE_TYPES[type].name)}.json?${params}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route }),
+  });
+  if (!res.ok) throw await ttError(res);
+  const data = await res.json();
+  return (data.results || []).map((r) => ({
+    name: String(r.poi?.name || PLACE_TYPES[type].name), sub: String(r.address?.freeformAddress || ''),
+    lat: r.position.lat, lng: r.position.lon, detour: r.detourTime || 0,
   }));
 }
 export const trafficTiles = (key) => `https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${encodeURIComponent(key)}&tileSize=256`;
