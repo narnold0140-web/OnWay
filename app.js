@@ -19,7 +19,9 @@ let sensitivity = load(K.sens, 7);
 let autoDetect = load(K.auto, true);
 let places = load(K.places, {});
 let recent = load(K.recent, []);
-let ttKey = load(K.ttKey, '');
+// shortcut: the key ships in the public page, so anyone could use its free daily quota; move routing behind a small server before a public launch
+const DEFAULT_TT_KEY = '0eUf1Nk11X8NEjhwxb8CnAqkIe6sKaY5';
+let ttKey = load(K.ttKey, '') || DEFAULT_TT_KEY;
 // Live traffic when the user has a TomTom key; otherwise free routing without traffic.
 async function fetchRoutes(from, to) {
   if (ttKey) {
@@ -470,12 +472,13 @@ $('sens').addEventListener('input', (e) => {
   $('sens-label').textContent = sensWord(sensitivity);
   save(K.sens, sensitivity);
 });
-$('tt-key').value = ttKey;
+$('tt-key').value = load(K.ttKey, '');
+$('tt-key').placeholder = 'Alapértelmezett kulcs használatban';
 $('tt-key').addEventListener('change', (e) => {
-  ttKey = e.target.value.trim();
-  save(K.ttKey, ttKey);
+  save(K.ttKey, e.target.value.trim());
+  ttKey = e.target.value.trim() || DEFAULT_TT_KEY;
   if (map.isStyleLoaded()) addTrafficLayer();
-  toast(ttKey ? 'Forgalmi adat bekapcsolva.' : 'Forgalmi adat kikapcsolva.');
+  toast('Forgalmi kulcs frissítve.');
 });
 $('auto').addEventListener('change', (e) => { autoDetect = e.target.checked; save(K.auto, autoDetect); });
 $('open-settings').addEventListener('click', () => $('dlg-settings').showModal());
