@@ -5,6 +5,8 @@ import { search, routes as osrmRoutes, trafficRoutes, trafficTiles, incidents as
 const STYLE = 'https://tiles.openfreemap.org/styles/dark';
 const FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const SZEGED = { lat: 46.253, lng: 20.1414 };
+// Bump together with CACHE in sw.js, so the settings show which version is running.
+const APP_VERSION = '18 (megállók)';
 const K = { potholes: 'onway.potholes.v1', sens: 'onway.sensitivity.v1', auto: 'onway.auto.v1', places: 'onway.places.v1', recent: 'onway.recent.v1', ttKey: 'onway.tomtom.v1', prefs: 'onway.prefs.v1' };
 
 const $ = (id) => document.getElementById(id);
@@ -743,6 +745,7 @@ $('clear').addEventListener('click', () => {
   $('dlg-settings').close(); toast('Minden kátyú törölve.');
 });
 
+$('app-version').textContent = `Verzió: ${APP_VERSION}`;
 renderHome();
 show('home');
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
