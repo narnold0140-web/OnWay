@@ -87,7 +87,10 @@ h1,h2{margin:0;text-wrap:balance}
 .alert .btns{display:flex;gap:8px}
 .alert .btns button{flex:1;height:44px;border-radius:12px;background:var(--line);font-weight:600}
 .alert .btns button+button{background:transparent;box-shadow:inset 0 0 0 1px var(--line);font-weight:500}
-.side{position:absolute;right:16px;bottom:calc(var(--bottom) + 210px);display:flex;flex-direction:column;gap:10px}
+.side{position:absolute;right:14px;bottom:calc(var(--bottom) + 196px);display:flex;flex-direction:column;gap:8px}
+.side .icon-btn{width:44px;height:44px;border-radius:14px}
+.side .icon-btn[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
+#view-north[aria-pressed=true] path{fill:currentColor;stroke:currentColor}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .stat{background:var(--card);border-radius:14px;padding:10px 12px}
 .stat span{display:block;font-size:12px;color:var(--muted)}
@@ -233,6 +236,9 @@ input[type=range]{accent-color:var(--accent);width:100%}
   <div class="side">
     <button class="icon-btn float" id="nav-report" aria-label="Kátyú jelzése" style="color:var(--accent)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     <button class="icon-btn float" id="nav-along" aria-label="Benzinkút, parkoló, töltő az útvonal mentén" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v14M3 20h12M14 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-3-3M7 8h4"/></svg></button>
+    <button class="icon-btn float" id="view-3d" style="font-weight:700;font-size:15px">3D</button>
+    <button class="icon-btn float" id="view-north" aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linejoin="round" aria-hidden="true" style="transition:transform .3s"><path d="M12 3l4 9h-8z" fill="#FF5F57" stroke="#FF5F57"/><path d="M12 21l-4-9h8z" fill="none" stroke="currentColor"/></svg></button>
+    <button class="icon-btn float" id="view-overview" aria-pressed="false" aria-label="A teljes hátralévő út"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 0 0 0-6H10a3 3 0 0 1 0-6h6"/></svg></button>
     <button class="icon-btn float" id="recenter" aria-label="Követés a térképen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
   </div>
   <div class="sheet">

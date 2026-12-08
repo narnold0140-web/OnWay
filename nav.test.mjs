@@ -47,12 +47,28 @@ console.log('nav: all checks passed');
 { // odometer: standing still with GPS noise adds nothing, driving adds the real distance
   const { createOdometer } = await import('./nav.js');
   const o = createOdometer();
-  let total = 0, t = 0;
-  for (let i = 0; i < 60; i++) total += o.step({ lat: 46.25 + (Math.random() - 0.5) * 0.00008, lng: 20.14 + (Math.random() - 0.5) * 0.00008, t: (t += 1000), accuracy: 10 });
+  let total = 0, t = 0, seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5;
+  for (let i = 0; i < 600; i++) total += o.step({ lat: 46.25 + rnd() * 0.00012, lng: 20.14 + rnd() * 0.00012, t: (t += 1000), accuracy: 10, speed: 0.3 });
   assert.equal(total, 0, `parked ${total}`);
-  for (let i = 1; i <= 100; i++) total += o.step({ lat: 46.25, lng: 20.14 + i * 0.00013, t: (t += 1000), accuracy: 8 }); // ~10 m/s east
+  for (let i = 1; i <= 100; i++) total += o.step({ lat: 46.25, lng: 20.14 + i * 0.00013, t: (t += 1000), accuracy: 8, speed: 10 }); // ~10 m/s east
   assert.ok(Math.abs(total - 1000) < 60, `driven ${total}`);
   assert.equal(o.step({ lat: 46.30, lng: 20.20, t: (t += 1000), accuracy: 8 }), 0); // GPS jump
   assert.equal(o.step({ lat: 46.30, lng: 20.21, t: (t += 1000), accuracy: 80 }), 0); // poor fix
   console.log('odometer: checks passed');
+}
+
+{ // sun times for Szeged, and navigation zoom
+  const { sunTimes, isDaylight, navZoom } = await import('./nav.js');
+  const hm = (d) => d.getUTCHours() * 60 + d.getUTCMinutes();
+  const dec = sunTimes(new Date(Date.UTC(2026, 11, 8, 12)), 46.253, 20.141); // about 06:12 and 14:55 UTC
+  assert.ok(Math.abs(hm(dec.rise) - (6 * 60 + 12)) < 15 && Math.abs(hm(dec.set) - (14 * 60 + 55)) < 15, `${dec.rise.toISOString()} ${dec.set.toISOString()}`);
+  const jun = sunTimes(new Date(Date.UTC(2026, 5, 21, 12)), 46.253, 20.141); // about 02:45 and 18:30 UTC
+  assert.ok(Math.abs(hm(jun.rise) - (2 * 60 + 45)) < 15 && Math.abs(hm(jun.set) - (18 * 60 + 30)) < 15, `${jun.rise.toISOString()} ${jun.set.toISOString()}`);
+  assert.equal(isDaylight(new Date(Date.UTC(2026, 11, 8, 21)), 46.253, 20.141), false);
+  assert.equal(isDaylight(new Date(Date.UTC(2026, 11, 8, 11)), 46.253, 20.141), true);
+  assert.equal(navZoom(20, null), 17);
+  assert.equal(navZoom(130, null), 15);
+  assert.equal(navZoom(130, 150), 17.3);
+  console.log('sun + zoom: checks passed');
 }

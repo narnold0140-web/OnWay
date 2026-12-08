@@ -98,17 +98,43 @@ export function createOdometer({ maxAccuracy = 35, maxSpeed = 70 } = {}) {
   let ref = null;
   return {
     reset() { ref = null; },
-    // fix: { lat, lng, t (ms), accuracy (m) }; returns metres to add
+    // fix: { lat, lng, t (ms), accuracy (m), speed (m/s from the GPS, null if unknown) }; returns metres to add
     step(fix) {
       if (fix.accuracy > maxAccuracy) return 0;
       if (!ref) { ref = fix; return 0; }
       const d = metresBetween(ref, fix);
       const dt = Math.max(0.001, (fix.t - ref.t) / 1000);
       if (d / dt > maxSpeed) { ref = fix; return 0; } // a jump, not driving
-      if (d < Math.max(8, fix.accuracy * 0.6)) return 0;
+      if (d < Math.max(12, fix.accuracy * 1.2)) return 0;
+      // standing still the position still wanders; only count it while the GPS reports movement
+      if (fix.speed != null ? fix.speed < 1 : d / dt < 1.5) return 0;
       ref = fix;
       return d;
     },
   };
 }
 const metresBetween = (a, b) => metres(a, b);
+
+// Sunrise and sunset (standard sunrise equation), as Date objects for the day of `date`.
+export function sunTimes(date, lat, lng) {
+  const rad = Math.PI / 180;
+  const jd = date.getTime() / 86400000 + 2440587.5;
+  const n = Math.round(jd - 2451545.0 + 0.0008);
+  const jStar = n - lng / 360;
+  const M = (357.5291 + 0.98560028 * jStar) % 360;
+  const C = 1.9148 * Math.sin(M * rad) + 0.02 * Math.sin(2 * M * rad) + 0.0003 * Math.sin(3 * M * rad);
+  const lambda = (M + C + 180 + 102.9372) % 360;
+  const transit = 2451545.0 + jStar + 0.0053 * Math.sin(M * rad) - 0.0069 * Math.sin(2 * lambda * rad);
+  const dec = Math.asin(Math.sin(lambda * rad) * Math.sin(23.4397 * rad));
+  const cosW = (Math.sin(-0.833 * rad) - Math.sin(lat * rad) * Math.sin(dec)) / (Math.cos(lat * rad) * Math.cos(dec));
+  const w = Math.acos(Math.max(-1, Math.min(1, cosW))) / rad;
+  const toDate = (j) => new Date((j - 2440587.5) * 86400000);
+  return { rise: toDate(transit - w / 360), set: toDate(transit + w / 360) };
+}
+export const isDaylight = (date, lat, lng) => { const { rise, set } = sunTimes(date, lat, lng); return date >= rise && date < set; };
+
+// Navigation zoom: closer in town, further out at speed, and close again just before a turn.
+export function navZoom(kmh, toManeuver) {
+  const z = Math.max(15, Math.min(17, 17 - ((kmh || 0) - 30) / 40));
+  return toManeuver != null && toManeuver < 200 ? Math.max(z, 17.3) : z;
+}

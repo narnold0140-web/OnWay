@@ -12,6 +12,7 @@ Navigáció, ami az útminőséget is figyelembe veszi. Webes app (PWA): vezeté
 - Az indulás későbbre is tervezhető: ilyenkor a várható forgalommal és a tervezett lezárásokkal számol.
 - Navigáció közben mutatja a sebességkorlátot (gyorshajtásnál rezeg), és kereszteződés előtt a javasolt sávot.
 - Útközben kereshetsz benzinkutat, parkolót vagy elektromos töltőt legfeljebb 10 perc kerülővel, és az útvonal érinti a kiválasztottat.
+- A térkép nappal világos, este sötét (napkelte és napnyugta szerint). Navigáció közben váltható a 2D és 3D nézet, az észak vagy a menetirány felül, és egy gombbal látszik a teljes hátralévő út. A nagyítás a sebességhez igazodik, kanyar előtt ránagyít.
 - A beállításokban megadható a jármű (autó, motor, kisteherautó, teherautó), és kerülhetők a földutak, a fizetős utak és az autópályák.
 - Kb. 15 km/h fölött magától észleli a kátyúkat, a „Kátyút látok” gombbal kézzel is jelezhetsz.
 - A „Csak vezetek” mód útvonal nélkül gyűjti a kátyúkat.

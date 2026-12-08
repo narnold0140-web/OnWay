@@ -1,12 +1,13 @@
 import { createDetector, metres, addHit } from './detect.js';
-import { cumulative, project, scoreRoute, labelRoutes, instruction, formatDist, formatDur, qualityColor, qualityWord, createOdometer } from './nav.js';
+import { cumulative, project, scoreRoute, labelRoutes, instruction, formatDist, formatDur, qualityColor, qualityWord, createOdometer, isDaylight, navZoom } from './nav.js';
 import { search, routes as osrmRoutes, trafficRoutes, trafficTiles, incidents as fetchIncidents, alongRoute, PLACE_TYPES } from './services.js';
 
 const STYLE = 'https://tiles.openfreemap.org/styles/dark';
+const DAY_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const SZEGED = { lat: 46.253, lng: 20.1414 };
 // Bump together with CACHE in sw.js, so the settings show which version is running.
-const APP_VERSION = '19 (összes kút az úton)';
+const APP_VERSION = '20 (térkép-nézetek)';
 const K = { potholes: 'onway.potholes.v1', sens: 'onway.sensitivity.v1', auto: 'onway.auto.v1', places: 'onway.places.v1', recent: 'onway.recent.v1', ttKey: 'onway.tomtom.v1', prefs: 'onway.prefs.v1' };
 
 const $ = (id) => document.getElementById(id);
@@ -79,7 +80,9 @@ function routeIncidents(coords, cum) {
 }
 function showIncidents(ids) { shownIncidents = new Set(ids); map.getSource('incidents')?.setData(incidentData()); }
 // Slowdowns on the route itself, coloured by how bad they are.
+let jamRoute = null;
 function setJams(route) {
+  jamRoute = route;
   const features = (route?.jams || []).map((j) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: route.coords.slice(j.from, j.to + 1) }, properties: { color: j.mag >= 3 ? '#FF5F57' : '#F2C14E' } }));
   map.getSource('jams')?.setData({ type: 'FeatureCollection', features });
 }
@@ -108,8 +111,16 @@ function show(name) {
 }
 
 // ---------- map
-const map = new maplibregl.Map({ container: 'map', style: STYLE, center: [SZEGED.lng, SZEGED.lat], zoom: 13, attributionControl: { compact: true } });
+let mapStyle = isDaylight(new Date(), SZEGED.lat, SZEGED.lng) ? DAY_STYLE : STYLE;
+const map = new maplibregl.Map({ container: 'map', style: mapStyle, center: [SZEGED.lng, SZEGED.lat], zoom: 13, attributionControl: { compact: true } });
 let styleFailed = false;
+// Light map between sunrise and sunset where you are, dark otherwise.
+function updateMapStyle() {
+  const here = pos || SZEGED;
+  const want = isDaylight(new Date(), here.lat, here.lng) ? DAY_STYLE : STYLE;
+  if (want !== mapStyle && !styleFailed) { mapStyle = want; map.setStyle(want); }
+}
+setInterval(updateMapStyle, 5 * 60 * 1000);
 map.on('error', (e) => {
   if (!styleFailed && !map.isStyleLoaded() && /style|404|fetch/i.test(String(e?.error?.message || ''))) { styleFailed = true; map.setStyle(FALLBACK_STYLE); }
 });
@@ -121,6 +132,7 @@ const potholeData = () => ({
 });
 const sevColor = ['case', ['==', ['get', 'severity'], 'high'], '#FF5F57', '#F2C14E'];
 map.on('style.load', () => {
+  requestAnimationFrame(() => setJams(jamRoute));
   map.addSource('routes', { type: 'geojson', data: routeData });
   map.addLayer({ id: 'routes-casing', type: 'line', source: 'routes', filter: ['==', ['get', 'sel'], 1], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0F1B26', 'line-width': 12 } });
   map.addLayer({ id: 'routes-line', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'sel'] },
@@ -183,9 +195,10 @@ function onFix(f) {
   lastFix = next;
   pos = next;
   puck.setLngLat([pos.lng, pos.lat]).addTo(map);
-  if (!centred && !nav && !plan) { map.jumpTo({ center: [pos.lng, pos.lat], zoom: 15 }); centred = true; }
+  if (!centred && !nav && !plan) { map.jumpTo({ center: [pos.lng, pos.lat], zoom: 15 }); centred = true; updateMapStyle(); }
   while (fixWaiters.length) fixWaiters.shift()(pos);
-  const moved = odometer.step({ ...next, accuracy: f.coords.accuracy ?? 20 });
+  const gpsSpeed = f.coords.speed != null && Number.isFinite(f.coords.speed) && f.coords.speed >= 0 ? f.coords.speed : null;
+  const moved = odometer.step({ ...next, accuracy: f.coords.accuracy ?? 20, speed: gpsSpeed });
   if (nav) navFix(moved);
 }
 function onGeoError(err) {
@@ -372,6 +385,7 @@ $('free-drive').addEventListener('click', () => startNav(null));
 
 // ---------- navigation
 let nav = null, wakeLock = null, following = true;
+let view3d = true, northUp = false, overview = false;
 async function startNav(option) {
   // iPhone grants motion access only straight from a tap, so ask before anything awaits
   const motionAsk = autoDetect && typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function' ? DeviceMotionEvent.requestPermission() : null;
@@ -383,6 +397,8 @@ async function startNav(option) {
   else { setRoutesOnMap(empty); destPin.remove(); setJams(null); showIncidents([]); }
   show('nav');
   following = true;
+  view3d = true; northUp = false; overview = false;
+  updateViewButtons();
   $('n-auto').textContent = autoDetect ? 'Be' : 'Ki';
   $('n-new').textContent = '0';
   $('alert').hidden = true;
@@ -453,9 +469,12 @@ function navFix(gpsStep) {
   }
   nav.distance += step;
   $('n-speed').textContent = speed != null ? `${Math.round(speed * 3.6)} km/h` : '–';
-  if (following) {
-    const cam = { center: [pos.lng, pos.lat], zoom: 17, pitch: 45, duration: 800 };
-    if (heading != null && speed > 2) cam.bearing = heading;
+  if (following && !overview) {
+    let toTurn = null;
+    if (nav.route && nav.lastAlong != null) { const nx = nav.stepAt.find((a, i) => i > 0 && a > nav.lastAlong + 5); if (nx != null) toTurn = nx - nav.lastAlong; }
+    const cam = { center: [pos.lng, pos.lat], zoom: navZoom(speed != null ? speed * 3.6 : 0, toTurn), pitch: view3d ? 55 : 0, duration: 800 };
+    if (northUp) cam.bearing = 0;
+    else if (heading != null && speed > 2) cam.bearing = heading;
     map.easeTo(cam);
   }
   if (!nav.route) return freeDriveFix();
@@ -593,6 +612,28 @@ function onMotion(e) {
   toast(potholes.length > before ? (hit.severity === 'high' ? 'Mély kátyút rögzítettem.' : 'Kátyút rögzítettem.') : 'Ismert kátyú, megerősítve.');
 }
 map.on('dragstart', () => { if (nav) following = false; });
+function updateViewButtons() {
+  $('view-3d').textContent = view3d ? '3D' : '2D';
+  $('view-3d').setAttribute('aria-label', view3d ? 'Váltás 2D nézetre' : 'Váltás 3D nézetre');
+  $('view-north').setAttribute('aria-pressed', String(northUp));
+  $('view-north').setAttribute('aria-label', northUp ? 'Menetirány legyen felül' : 'Észak legyen felül');
+  $('view-north').querySelector('svg').style.transform = northUp ? 'none' : `rotate(${-(map.getBearing?.() || 0)}deg)`;
+  $('view-overview').setAttribute('aria-pressed', String(overview));
+}
+$('view-3d').addEventListener('click', () => { view3d = !view3d; overview = false; following = true; updateViewButtons(); if (pos) navFix(0); });
+$('view-north').addEventListener('click', () => { northUp = !northUp; overview = false; following = true; updateViewButtons(); if (pos) navFix(0); });
+$('view-overview').addEventListener('click', () => {
+  overview = !overview;
+  updateViewButtons();
+  if (!overview) { following = true; if (pos) navFix(0); return; }
+  const coords = nav?.route ? nav.route.coords.slice(nav.lastAlong != null ? Math.max(0, nav.cum.findIndex((c) => c >= nav.lastAlong)) : 0) : [];
+  if (pos) coords.push([pos.lng, pos.lat]);
+  if (!coords.length) return;
+  const b = new maplibregl.LngLatBounds();
+  for (const c of coords) b.extend(c);
+  map.fitBounds(b, { padding: { top: 220, left: 40, right: 80, bottom: document.querySelector('#v-nav .sheet').offsetHeight + 30 }, bearing: 0, pitch: 0, duration: 800 });
+});
+map.on('rotate', () => { if (nav && !northUp) $('view-north').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; });
 $('nav-along').addEventListener('click', () => {
   $('along-list').replaceChildren();
   $('via-clear').hidden = !nav?.via;
@@ -628,7 +669,7 @@ document.querySelectorAll('[data-along]').forEach((b) => b.addEventListener('cli
     $('along-list').replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: `A keresés most nem sikerült. (${String(err.message).slice(0, 80)})` }));
   }
 }));
-$('recenter').addEventListener('click', () => { following = true; if (pos) navFix(0); });
+$('recenter').addEventListener('click', () => { following = true; overview = false; updateViewButtons(); if (pos) navFix(0); });
 $('end-nav').addEventListener('click', () => endNav(false));
 document.addEventListener('visibilitychange', async () => {
   if (nav && document.visibilityState === 'visible' && !wakeLock) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* ignore */ } }
