@@ -4,11 +4,11 @@ const PHOTON = 'https://photon.komoot.io/api/';
 
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 
-function timedFetch(url, signal, ms) {
+function timedFetch(url, signal, ms, init = {}) {
   const c = new AbortController();
   const timer = setTimeout(() => c.abort(), ms);
   signal?.addEventListener('abort', () => c.abort(), { once: true });
-  return fetch(url, { signal: c.signal })
+  return fetch(url, { ...init, signal: c.signal })
     .catch((err) => { throw signal?.aborted ? err : new Error(c.signal.aborted ? 'időtúllépés' : String(err.message || err)); })
     .finally(() => clearTimeout(timer));
 }
@@ -158,29 +158,45 @@ export async function incidents(box, key, future = false) {
 
 // Petrol stations, parking or chargers near a route. points: [[lng, lat], ...]
 export const PLACE_TYPES = { fuel: { name: 'Benzinkút', q: 'petrol station', cat: '7311' }, parking: { name: 'Parkoló', q: 'parking', cat: '7369,7313' }, ev: { name: 'Elektromos töltő', q: 'electric vehicle station', cat: '7309' } };
+async function nearby(p, type, key, radius) {
+  const params = new URLSearchParams({ key, lat: String(p.lat), lon: String(p.lon), radius: String(radius), limit: '10', categorySet: PLACE_TYPES[type].cat, language: 'hu-HU' });
+  const res = await timedFetch(`${TT}/search/2/nearbySearch/.json?${params}`, null, 8000);
+  if (!res.ok) throw await ttError(res);
+  const data = await res.json();
+  return (data.results || []).map((r) => ({
+    name: String(r.poi?.name || PLACE_TYPES[type].name), sub: String(r.address?.freeformAddress || ''),
+    lat: r.position.lat, lng: r.position.lon, detour: null, dist: r.dist ?? null,
+  }));
+}
+
+// Petrol stations, parking or chargers along the route ahead. points: [[lng, lat], ...] starting at the car.
 export async function alongRoute(points, type, key) {
   const step = Math.max(1, Math.ceil(points.length / 400));
   const route = { points: points.filter((_, i) => i % step === 0 || i === points.length - 1).map(([lon, lat]) => ({ lat, lon })) };
-  const params = new URLSearchParams({ key, maxDetourTime: '600', limit: '10', categorySet: PLACE_TYPES[type].cat, language: 'hu-HU', spreadingMode: 'auto' });
-  const res = await fetch(`${TT}/search/2/searchAlongRoute/${encodeURIComponent(PLACE_TYPES[type].q)}.json?${params}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route }),
+  let firstErr = null;
+  try {
+    const params = new URLSearchParams({ key, maxDetourTime: '600', limit: '10', categorySet: PLACE_TYPES[type].cat, language: 'hu-HU', spreadingMode: 'auto' });
+    const res = await timedFetch(`${TT}/search/2/searchAlongRoute/${encodeURIComponent(PLACE_TYPES[type].q)}.json?${params}`, null, 8000, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route }),
+    });
+    if (!res.ok) throw await ttError(res);
+    const data = await res.json();
+    const list = (data.results || []).map((r) => ({
+      name: String(r.poi?.name || PLACE_TYPES[type].name), sub: String(r.address?.freeformAddress || ''),
+      lat: r.position.lat, lng: r.position.lon, detour: r.detourTime || 0,
+    }));
+    if (list.length) return list;
+  } catch (err) { firstErr = err; }
+  // Fallback with plain GET requests: around a few points of the road ahead, nearest first.
+  const picks = [0, 0.15, 0.4, 0.75].map((f) => route.points[Math.min(route.points.length - 1, Math.floor(f * (route.points.length - 1)))]);
+  const found = await Promise.allSettled(picks.map((p) => nearby(p, type, key, 3000)));
+  const seen = new Set();
+  const list = found.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])).filter((r) => {
+    const k = `${r.lat.toFixed(4)},${r.lng.toFixed(4)}`;
+    if (seen.has(k)) return false;
+    seen.add(k); return true;
   });
-  if (!res.ok) throw await ttError(res);
-  const data = await res.json();
-  const list = (data.results || []).map((r) => ({
-    name: String(r.poi?.name || PLACE_TYPES[type].name), sub: String(r.address?.freeformAddress || ''),
-    lat: r.position.lat, lng: r.position.lon, detour: r.detourTime || 0,
-  }));
-  if (list.length) return list;
-  // Nothing within the detour limit: look around the next stretch of the route instead.
-  const ahead = route.points[Math.min(route.points.length - 1, Math.floor(route.points.length / 6))];
-  const near = new URLSearchParams({ key, lat: String(ahead.lat), lon: String(ahead.lon), radius: '8000', limit: '10', categorySet: PLACE_TYPES[type].cat, language: 'hu-HU' });
-  const res2 = await timedFetch(`${TT}/search/2/nearbySearch/.json?${near}`, null, 8000);
-  if (!res2.ok) throw await ttError(res2);
-  const d2 = await res2.json();
-  return (d2.results || []).map((r) => ({
-    name: String(r.poi?.name || PLACE_TYPES[type].name), sub: String(r.address?.freeformAddress || ''),
-    lat: r.position.lat, lng: r.position.lon, detour: null, dist: r.dist || null,
-  }));
+  if (!list.length && found.every((r) => r.status === 'rejected')) throw firstErr || found[0].reason;
+  return list.slice(0, 10);
 }
 export const trafficTiles = (key) => `https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${encodeURIComponent(key)}&tileSize=256`;

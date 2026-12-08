@@ -679,6 +679,8 @@ $('diag').addEventListener('click', async () => {
     const r = await trafficRoutes(here, there, ttKey);
     return `rendben (${r.length} út, dugó ${Math.round(r[0].delay / 60)} perc)`;
   });
+  await check('TomTom benzinkút az útvonalon', async () => `rendben (${(await alongRoute([[here.lng, here.lat], [there.lng, there.lat]], 'fuel', ttKey)).length} találat)`);
+  await check('TomTom események', async () => `rendben (${(await fetchIncidents([here.lng - 0.05, here.lat - 0.05, here.lng + 0.05, here.lat + 0.05], ttKey)).length} db a környéken)`);
   await check('TomTom dugótérkép', async () => {
     const res = await fetch(trafficTiles(ttKey).replace('{z}', '12').replace('{x}', '2276').replace('{y}', '1465'));
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
