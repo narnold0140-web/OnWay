@@ -166,37 +166,58 @@ function renderHome() {
 }
 
 let searchTimer, searchAbort;
-$('q').addEventListener('input', (e) => {
+const resultRow = (r, extra = '') => {
+  const b = el('button', { className: 'item' }, el('span', { style: 'flex:1' }, el('b', { textContent: r.name }), el('small', { textContent: extra || r.sub })));
+  b.addEventListener('click', () => { addRecent(r); openRoutes(r); });
+  return b;
+};
+const fold = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function localMatches(q) {
+  const f = fold(q);
+  const own = [places.home && { ...places.home, tag: 'Otthon' }, places.work && { ...places.work, tag: 'Munkahely' }, ...recent.map((r) => ({ ...r, tag: 'Legutóbbi' }))].filter(Boolean);
+  const hits = own.filter((p) => fold(`${p.name} ${p.sub || ''} ${p.tag}`).includes(f));
+  return hits.filter((p, i) => hits.findIndex((x) => metres(x, p) < 50) === i).slice(0, 3);
+}
+function onSearchInput(e) {
   const q = e.target.value.trim();
   clearTimeout(searchTimer);
   searchAbort?.abort();
-  if (q.length < 3) { $('results').replaceChildren(); $('places').hidden = false; return; }
+  if (q.length < 2) { $('results').replaceChildren(); $('places').hidden = false; return; }
   $('places').hidden = true;
-  $('results').replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: 'Keresés…' }));
+  const mine = localMatches(q).map((p) => resultRow(p, `${p.tag}, ${p.name}`));
+  $('results').replaceChildren(...mine, el('p', { className: 'muted', style: 'margin:0;padding:8px 0', textContent: 'Keresés…' }));
   searchTimer = setTimeout(async () => {
     searchAbort = new AbortController();
     try {
-      const list = await search(q, pos || SZEGED, searchAbort.signal);
+      const list = await search(q, pos || SZEGED, searchAbort.signal, ttKey);
       $('places').hidden = true;
-      $('results').replaceChildren(...(list.length ? list.map((r) => {
-        const b = el('button', { className: 'item' }, el('span', { style: 'flex:1' }, el('b', { textContent: r.name }), el('small', { textContent: r.sub })));
-        b.addEventListener('click', () => { addRecent(r); openRoutes(r); });
-        return b;
-      }) : [el('p', { className: 'muted', style: 'margin:0', textContent: 'Nincs találat. Próbáld utcanévvel és várossal.' })]));
+      $('results').replaceChildren(...mine, ...(list.length ? list.filter((r) => !localMatches(q).some((p) => metres(p, r) < 50)).map((r) => resultRow(r)) : mine.length ? [] : [el('p', { className: 'muted', style: 'margin:0', textContent: 'Nincs találat. Próbáld utcanévvel és várossal.' })]));
     } catch (err) {
-      if (!searchAbort.signal.aborted) $('results').replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: `A keresés most nem elérhető. Próbáld újra. (${String(err.message).slice(0, 120)})` }));
+      if (!searchAbort.signal.aborted) $('results').replaceChildren(...mine, el('p', { className: 'muted', style: 'margin:0', textContent: `A keresés most nem elérhető. Próbáld újra. (${String(err.message).slice(0, 120)})` }));
     }
-  }, 400);
-});
+  }, 250);
+}
+$('q').addEventListener('input', onSearchInput);
 function addRecent(r) {
   recent = [r, ...recent.filter((x) => x.name !== r.name)].slice(0, 5);
   save(K.recent, recent);
 }
-function resetSearch() { $('q').value = ''; $('results').replaceChildren(); $('places').hidden = false; }
+// A brand-new field has no typing history, so iOS "shake to undo" has nothing to offer while driving.
+function resetSearch() {
+  const old = $('q');
+  old.blur();
+  const fresh = old.cloneNode(false);
+  fresh.value = '';
+  fresh.addEventListener('input', onSearchInput);
+  old.replaceWith(fresh);
+  $('results').replaceChildren();
+  $('places').hidden = false;
+}
 
 // ---------- routes
 let plan = null; // { dest, options: [{ route, label, recommended, score, hits }], sel }
 async function openRoutes(dest) {
+  resetSearch();
   plan = { dest, options: [], sel: 0 };
   show('routes');
   $('routes-title').textContent = `Útvonalak ide: ${dest.name}`;
@@ -494,7 +515,7 @@ $('diag').addEventListener('click', async () => {
   await check('Helyadat', async () => { const p = await getPos(10000); return `rendben (${p.lat.toFixed(4)}, ${p.lng.toFixed(4)})`; });
   const here = pos || SZEGED;
   const there = { lat: here.lat + 0.01, lng: here.lng + 0.01 };
-  await check('Kereső', async () => `rendben (${(await search('Szeged', here)).length} találat)`);
+  await check('Kereső', async () => `rendben (${(await search('Szeged', here, null, ttKey)).length} találat)`);
   await check('Útvonal (ingyenes)', async () => `rendben (${(await osrmRoutes(here, there)).length} út)`);
   await check('TomTom útvonal + forgalom', async () => {
     const r = await trafficRoutes(here, there, ttKey);

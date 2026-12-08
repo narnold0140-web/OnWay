@@ -43,9 +43,29 @@ async function nominatim(q, near, signal) {
   });
 }
 
-// Photon first; if it fails or finds nothing, Nominatim.
-export async function search(q, near, signal) {
+async function tomtomSearch(q, near, signal, key) {
+  const params = new URLSearchParams({ key, typeahead: 'true', limit: '7', language: 'hu-HU', idxSet: 'Geo,Str,PAD,Addr,POI' });
+  if (near) { params.set('lat', String(near.lat)); params.set('lon', String(near.lng)); }
+  const res = await timedFetch(`https://api.tomtom.com/search/2/search/${encodeURIComponent(q)}.json?${params}`, signal, 5000);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  return (data.results || []).map((r) => {
+    const a = r.address || {};
+    const name = r.poi?.name || (a.streetName ? [a.streetName, a.streetNumber].filter(Boolean).join(' ') : a.municipality || a.freeformAddress || 'Ismeretlen hely');
+    const sub = r.poi?.name || a.streetName ? [a.municipality, a.countryCode && a.countryCode !== 'HU' ? a.country : ''].filter(Boolean).join(', ') : [a.countrySubdivision, a.country].filter(Boolean).join(', ');
+    return { name: String(name), sub: String(sub), lat: r.position.lat, lng: r.position.lon };
+  });
+}
+
+// Suggestions as you type: TomTom (with a key), then Photon, then Nominatim.
+export async function search(q, near, signal, key) {
   let first = null;
+  if (key) {
+    try {
+      const list = await tomtomSearch(q, near, signal, key);
+      if (list.length) return list;
+    } catch (err) { if (signal?.aborted) throw err; }
+  }
   try {
     const list = await photon(q, near, signal);
     if (list.length) return list;
