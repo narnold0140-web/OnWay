@@ -7,7 +7,7 @@ const DAY_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const SZEGED = { lat: 46.253, lng: 20.1414 };
 // Bump together with CACHE in sw.js, so the settings show which version is running.
-const APP_VERSION = '23 (alsó sáv javítva)';
+const APP_VERSION = '24 (helyzetjelölő javítva)';
 const K = { potholes: 'onway.potholes.v1', sens: 'onway.sensitivity.v1', auto: 'onway.auto.v1', places: 'onway.places.v1', recent: 'onway.recent.v1', ttKey: 'onway.tomtom.v1', prefs: 'onway.prefs.v1' };
 
 const $ = (id) => document.getElementById(id);
@@ -172,7 +172,7 @@ const puckEl = el('div', { className: 'puck' });
 puckEl.innerHTML = '<span class="halo"></span><span class="dot"></span><svg class="arrow" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 4 L33 34 L20 27 L7 34 Z" fill="#FFFFFF" stroke="#0F1B26" stroke-width="2.5" stroke-linejoin="round"/><path d="M20 4 L20 27 L7 34 Z" fill="#DDE8EF"/></svg>';
 // flat on the map and turned with it, so the arrow points the way you drive in 2D and 3D
 const puck = new maplibregl.Marker({ element: puckEl, rotationAlignment: 'map', pitchAlignment: 'map' });
-let puckAt = null, puckAnim = 0;
+let puckAt = null, puckAnim = 0, puckOnMap = false;
 // glide the marker to each new fix instead of jumping, in step with the camera
 function movePuck(to) {
   const from = puckAt || to;
@@ -184,7 +184,8 @@ function movePuck(to) {
     puck.setLngLat([puckAt.lng, puckAt.lat]);
     if (k < 1) puckAnim = requestAnimationFrame(tick);
   };
-  puck.addTo(map);
+  // a marker needs its position before it goes on the map, and only once
+  if (!puckOnMap) { puck.setLngLat([from.lng, from.lat]).addTo(map); puckOnMap = true; }
   puckAnim = requestAnimationFrame(tick);
   const moving = heading != null && speed != null && speed > 1.5;
   puckEl.classList.toggle('heading', moving);
