@@ -4,15 +4,15 @@
 
 ## Mit tud most
 
-- Valódi térkép (OpenFreeMap, MapLibre)
-- GPS: a saját helyed a térképen, megtett távolság
-- Automatikus kátyúészlelés (csak mozgás közben, kb. 15 km/h fölött)
-- „Kátyút látok” gomb kézi jelzéshez
-- Kátyúk törlése egyenként (koppints rá) vagy mind egyszerre (Beállítások)
-- Állítható érzékenység
-- Telepíthető a kezdőképernyőre, a képernyő ébren marad figyelés közben
+- **Kezdőlap:** napszaknak megfelelő köszönés, úti cél keresése, mentett Otthon és Munkahely, legutóbbi helyek
+- **Útvonal választása:** több útvonal, mindegyik útminőség-pontszámmal (a térképen rögzített kátyúk alapján), színezve: zöld jó, sárga közepes, piros rossz. Kíméletes, Kiegyensúlyozott, Leggyorsabb.
+- **Navigáció:** következő manőver magyarul, távolság, érkezési idő, kátyúriasztás 250 m-ről („Még ott van” / „Már nincs”), letérés esetén új útvonal
+- **Automatikus kátyúészlelés** vezetés közben (kb. 15 km/h fölött), és „Kátyút látok” kézi jelzés
+- **Csak vezetek** mód: kátyúgyűjtés útvonal nélkül
+- **Út összegzés:** megérte-e a kerülő, hány kátyút kerültél el
+- **Beállítások:** érzékenység, automatikus észlelés ki/be, adatok törlése
 
-A kátyúk egyelőre csak a saját telefonodon tárolódnak.
+A kátyúk egyelőre csak a saját telefonodon tárolódnak. Az útvonaltervezés (OSRM) és a keresés (Photon) ingyenes, nyilvános szolgáltatás, tesztelésre való.
 
 ## Közzététel GitHub Pages-en
 
@@ -31,9 +31,9 @@ A kátyúk egyelőre csak a saját telefonodon tárolódnak.
 
 - Nincs build lépés: sima HTML + JavaScript modulok.
 - Helyi kipróbálás: `python3 -m http.server` a mappában, majd `http://localhost:8000`.
-- Az észlelés ellenőrzése: `node detect.test.mjs`
+- Ellenőrzés: `node detect.test.mjs` és `node nav.test.mjs`
 
 ## Következő lépések
 
 - Közös kátyútérkép (Supabase), hogy mindenki lássa a többiek jelzéseit
-- Útvonaltervezés útminőség alapján
+- Hangos navigáció

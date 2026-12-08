@@ -1,221 +1,448 @@
 import { createDetector, metres, addHit } from './detect.js';
+import { cumulative, project, scoreRoute, labelRoutes, instruction, formatDist, formatDur, qualityColor, qualityWord } from './nav.js';
+import { search, routes as fetchRoutes } from './services.js';
 
-const KEY = 'onway.potholes.v1';
-const SENS_KEY = 'onway.sensitivity.v1';
 const STYLE = 'https://tiles.openfreemap.org/styles/dark';
 const FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/positron';
-const SZEGED = [20.1414, 46.253];
+const SZEGED = { lat: 46.253, lng: 20.1414 };
+const K = { potholes: 'onway.potholes.v1', sens: 'onway.sensitivity.v1', auto: 'onway.auto.v1', places: 'onway.places.v1', recent: 'onway.recent.v1' };
 
 const $ = (id) => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { toast('Nem sikerült menteni a telefonra.'); } };
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const clock = (d) => d.toLocaleTimeString('hu-HU', { hour: '2-digit', minute: '2-digit' });
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
 
-let potholes = load(KEY, []);
-let sensitivity = load(SENS_KEY, 7); // slider 3–10, higher = more sensitive
+let potholes = load(K.potholes, []);
+let sensitivity = load(K.sens, 7);
+let autoDetect = load(K.auto, true);
+let places = load(K.places, {});
+let recent = load(K.recent, []);
 const detector = createDetector({ threshold: 13 - sensitivity });
 
-let running = false, watchId = null, wakeLock = null;
-let pos = null, speed = null, distance = 0, lastFix = null;
-
-// --- greeting by time of day
-{
-  const h = new Date().getHours();
-  $('greeting').textContent = h >= 5 && h < 9 ? 'Jó reggelt!' : h >= 9 && h < 18 ? 'Jó napot!' : 'Jó estét!';
-}
-
-// --- toast
+// ---------- toast
 let toastTimer;
 function toast(text) {
-  const el = $('toast');
-  el.textContent = text;
-  el.classList.add('show');
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
 }
 
-// --- map
-const map = new maplibregl.Map({ container: 'map', style: STYLE, center: SZEGED, zoom: 13, attributionControl: { compact: true } });
+// ---------- views
+const VIEWS = ['home', 'routes', 'nav', 'summary'];
+function show(name) {
+  for (const v of VIEWS) $(`v-${v}`).hidden = v !== name;
+  requestAnimationFrame(() => map.resize());
+}
+
+// ---------- map
+const map = new maplibregl.Map({ container: 'map', style: STYLE, center: [SZEGED.lng, SZEGED.lat], zoom: 13, attributionControl: { compact: true } });
 let styleFailed = false;
 map.on('error', (e) => {
-  if (!styleFailed && !map.isStyleLoaded() && String(e?.error?.message || '').match(/style|404|fetch/i)) {
-    styleFailed = true;
-    map.setStyle(FALLBACK_STYLE);
-  }
+  if (!styleFailed && !map.isStyleLoaded() && /style|404|fetch/i.test(String(e?.error?.message || ''))) { styleFailed = true; map.setStyle(FALLBACK_STYLE); }
 });
-
-const geo = () => ({
+const empty = { type: 'FeatureCollection', features: [] };
+let routeData = empty;
+const potholeData = () => ({
   type: 'FeatureCollection',
-  features: potholes.map((p) => ({
-    type: 'Feature',
-    geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
-    properties: { id: p.id, severity: p.severity, count: p.count },
-  })),
+  features: potholes.map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lng, p.lat] }, properties: { id: p.id, severity: p.severity } })),
 });
-
-function addLayers() {
-  if (map.getSource('potholes')) return;
-  map.addSource('potholes', { type: 'geojson', data: geo() });
-  map.addLayer({ id: 'pothole-halo', type: 'circle', source: 'potholes', paint: {
-    'circle-radius': ['case', ['==', ['get', 'severity'], 'high'], 16, 12],
-    'circle-color': ['case', ['==', ['get', 'severity'], 'high'], '#FF5F57', '#F2C14E'],
-    'circle-opacity': 0.18,
-  } });
-  map.addLayer({ id: 'pothole', type: 'circle', source: 'potholes', paint: {
-    'circle-radius': ['case', ['==', ['get', 'severity'], 'high'], 7, 5.5],
-    'circle-color': ['case', ['==', ['get', 'severity'], 'high'], '#FF5F57', '#F2C14E'],
-    'circle-stroke-color': '#0F1B26', 'circle-stroke-width': 2,
-  } });
-}
-map.on('style.load', addLayers);
-
-function refresh() {
-  map.getSource('potholes')?.setData(geo());
-  const today = new Date().toDateString();
-  $('s-today').textContent = potholes.filter((p) => new Date(p.t).toDateString() === today).length;
-  $('s-total').textContent = potholes.length;
-  $('s-dist').textContent = (distance / 1000).toFixed(1).replace('.', ',') + ' km';
-}
-refresh();
+const sevColor = ['case', ['==', ['get', 'severity'], 'high'], '#FF5F57', '#F2C14E'];
+map.on('style.load', () => {
+  map.addSource('routes', { type: 'geojson', data: routeData });
+  map.addLayer({ id: 'routes-casing', type: 'line', source: 'routes', filter: ['==', ['get', 'sel'], 1], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0F1B26', 'line-width': 12 } });
+  map.addLayer({ id: 'routes-line', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'sel'] },
+    paint: { 'line-color': ['get', 'color'], 'line-width': ['case', ['==', ['get', 'sel'], 1], 7, 4], 'line-opacity': ['case', ['==', ['get', 'sel'], 1], 1, 0.45] } });
+  map.addSource('potholes', { type: 'geojson', data: potholeData() });
+  map.addLayer({ id: 'pothole-halo', type: 'circle', source: 'potholes', paint: { 'circle-radius': ['case', ['==', ['get', 'severity'], 'high'], 16, 12], 'circle-color': sevColor, 'circle-opacity': 0.18 } });
+  map.addLayer({ id: 'pothole', type: 'circle', source: 'potholes', paint: { 'circle-radius': ['case', ['==', ['get', 'severity'], 'high'], 7, 5.5], 'circle-color': sevColor, 'circle-stroke-color': '#0F1B26', 'circle-stroke-width': 2 } });
+});
+function setRoutesOnMap(fc) { routeData = fc; map.getSource('routes')?.setData(fc); }
+function savePotholes() { save(K.potholes, potholes); map.getSource('potholes')?.setData(potholeData()); if (nav) rescoreNav(); }
 
 map.on('click', 'pothole', (e) => {
   const id = e.features[0].properties.id;
   const p = potholes.find((x) => x.id === id);
   if (!p) return;
-  const box = document.createElement('div');
-  const title = document.createElement('b');
-  title.textContent = p.severity === 'high' ? 'Mély kátyú' : 'Kátyú';
-  const info = document.createElement('div');
-  info.style.cssText = 'color:#9FB2C1;font-size:13px;margin-top:2px';
-  info.textContent = `${p.count}× észlelve, utoljára ${new Date(p.t).toLocaleString('hu-HU', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
-  const del = document.createElement('button');
-  del.textContent = 'Törlés';
-  box.append(title, info, del);
+  const del = el('button', { textContent: 'Törlés' });
+  const box = el('div', {}, el('b', { textContent: p.severity === 'high' ? 'Mély kátyú' : 'Kátyú' }),
+    el('div', { className: 'muted', style: 'font-size:13px;margin-top:2px', textContent: `${p.count}× jelezve, utoljára ${new Date(p.t).toLocaleString('hu-HU', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` }), del);
   const popup = new maplibregl.Popup({ closeButton: false, offset: 12 }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
-  del.addEventListener('click', () => {
-    potholes = potholes.filter((x) => x.id !== id);
-    save(KEY, potholes);
-    refresh();
-    popup.remove();
-    toast('Kátyú törölve.');
-  });
+  del.addEventListener('click', () => { potholes = potholes.filter((x) => x.id !== id); savePotholes(); popup.remove(); toast('Kátyú törölve.'); });
 });
-map.on('mouseenter', 'pothole', () => { map.getCanvas().style.cursor = 'pointer'; });
-map.on('mouseleave', 'pothole', () => { map.getCanvas().style.cursor = ''; });
 
-// --- my position
-const puckEl = document.createElement('div');
-puckEl.className = 'puck';
-const puck = new maplibregl.Marker({ element: puckEl });
-let followed = false;
+const puck = new maplibregl.Marker({ element: el('div', { className: 'puck' }) });
+const destPin = new maplibregl.Marker({ element: el('div', { className: 'pin' }), anchor: 'bottom' });
 
+// ---------- location
+let pos = null, speed = null, heading = null, lastFix = null, watchId = null;
+const fixWaiters = [];
 function onFix(f) {
   const next = { lat: f.coords.latitude, lng: f.coords.longitude, t: f.timestamp };
+  let step = 0;
   if (lastFix) {
-    const d = metres(lastFix, next);
+    step = metres(lastFix, next);
     const dt = (next.t - lastFix.t) / 1000;
-    if (d < 200) distance += d; // ignore GPS jumps
-    speed = Number.isFinite(f.coords.speed) && f.coords.speed !== null ? f.coords.speed : dt > 0 ? d / dt : null;
+    speed = f.coords.speed != null && Number.isFinite(f.coords.speed) ? f.coords.speed : dt > 0 ? step / dt : null;
   }
+  heading = f.coords.heading != null && Number.isFinite(f.coords.heading) ? f.coords.heading : heading;
   lastFix = next;
   pos = next;
-  puck.setLngLat([next.lng, next.lat]).addTo(map);
-  if (!followed) { map.easeTo({ center: [next.lng, next.lat], zoom: 16 }); followed = true; }
-  else if (running) map.easeTo({ center: [next.lng, next.lat], duration: 600 });
-  $('report').disabled = false;
-  refresh();
-  if (running) $('status-text').textContent = speed != null ? `${Math.round(speed * 3.6)} km/h, figyelem az utat` : 'Figyelem az utat';
+  puck.setLngLat([pos.lng, pos.lat]).addTo(map);
+  while (fixWaiters.length) fixWaiters.shift()(pos);
+  if (nav) navFix(step < 200 ? step : 0); // ignore GPS jumps in the distance
 }
 function onGeoError(err) {
-  toast(err.code === 1 ? 'A helyadat engedélye nélkül nem működik. Engedélyezd a böngésző beállításaiban.' : 'Nem találom a helyed. Menj szabad ég alá, vagy próbáld újra.');
+  toast(err.code === 1 ? 'Helyadat nélkül nem tudok navigálni. Engedélyezd a böngésző beállításaiban.' : 'Nem találom a helyed. Próbáld szabad ég alatt.');
 }
 function watchGps() {
   if (!('geolocation' in navigator)) { toast('Ez a böngésző nem ad helyadatot.'); return; }
-  if (watchId === null) watchId = navigator.geolocation.watchPosition(onFix, onGeoError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
+  if (watchId === null) watchId = navigator.geolocation.watchPosition(onFix, onGeoError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
 }
-$('locate').addEventListener('click', () => {
+function getPos(timeout = 12000) {
   watchGps();
-  if (pos) map.easeTo({ center: [pos.lng, pos.lat], zoom: 16 });
-});
+  if (pos) return Promise.resolve(pos);
+  return new Promise((resolve, reject) => {
+    fixWaiters.push(resolve);
+    setTimeout(() => reject(new Error('no fix')), timeout);
+  });
+}
+navigator.permissions?.query({ name: 'geolocation' }).then((s) => { if (s.state === 'granted') watchGps(); }).catch(() => {});
 
-// --- motion
+// ---------- home
+function renderHome() {
+  const h = new Date().getHours();
+  const [greet, part] = h >= 5 && h < 9 ? ['Jó reggelt!', 'reggeli'] : h >= 9 && h < 18 ? ['Jó napot!', 'napi'] : ['Jó estét!', 'esti'];
+  $('greeting').replaceChildren(greet, el('br'), 'Kerüljük ki a kátyúkat?');
+
+  const target = places.home && places.work ? (h < 14 ? places.work : places.home) : places.work || places.home;
+  $('usual-wrap').hidden = !target;
+  if (target) {
+    $('usual-label').textContent = `Szokásos ${part} utad`;
+    $('usual-title').textContent = target === places.work ? 'Irány a munkahely' : 'Irány haza';
+    $('usual-sub').textContent = target.name;
+    $('usual-go').onclick = () => openRoutes(target);
+  }
+
+  const rows = [];
+  const icon = (svg, bg, fg) => { const s = el('span', { className: 'ic' }); s.style.background = bg; s.style.color = fg; s.innerHTML = svg; return s; };
+  const HOME_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7v9H3z"/></svg>';
+  const WORK_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h16v12H4zM9 8V5h6v3"/></svg>';
+  const PIN_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>';
+  const row = (ic, title, sub, place) => {
+    const b = el('button', { className: 'item' }, ic, el('span', { style: 'flex:1' }, el('b', { textContent: title }), el('small', { textContent: sub })));
+    b.addEventListener('click', () => openRoutes(place));
+    return b;
+  };
+  if (places.home) rows.push(row(icon(HOME_SVG, '#173A2C', '#5FD39A'), 'Haza', places.home.name, places.home));
+  if (places.work) rows.push(row(icon(WORK_SVG, '#1C2D3D', '#C5D3DE'), 'Munkahely', places.work.name, places.work));
+  for (const r of recent.slice(0, 3)) rows.push(row(icon(PIN_SVG, '#3A2220', '#FF9A80'), r.name, r.sub || 'Legutóbbi úti cél', r));
+  if (!rows.length) rows.push(el('p', { className: 'muted', style: 'margin:0;font-size:14px', textContent: 'Keress egy úti célt. Az útvonal képernyőjén elmentheted otthonként vagy munkahelyként.' }));
+  $('places').replaceChildren(...rows);
+}
+
+let searchTimer, searchAbort;
+$('q').addEventListener('input', (e) => {
+  const q = e.target.value.trim();
+  clearTimeout(searchTimer);
+  searchAbort?.abort();
+  if (q.length < 3) { $('results').replaceChildren(); $('places').hidden = false; return; }
+  searchTimer = setTimeout(async () => {
+    searchAbort = new AbortController();
+    try {
+      const list = await search(q, pos || SZEGED, searchAbort.signal);
+      $('places').hidden = true;
+      $('results').replaceChildren(...(list.length ? list.map((r) => {
+        const b = el('button', { className: 'item' }, el('span', { style: 'flex:1' }, el('b', { textContent: r.name }), el('small', { textContent: r.sub })));
+        b.addEventListener('click', () => { addRecent(r); openRoutes(r); });
+        return b;
+      }) : [el('p', { className: 'muted', style: 'margin:0', textContent: 'Nincs találat. Próbáld utcanévvel és várossal.' })]));
+    } catch (err) {
+      if (err.name !== 'AbortError') $('results').replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: 'A keresés most nem elérhető. Ellenőrizd az internetet.' }));
+    }
+  }, 400);
+});
+function addRecent(r) {
+  recent = [r, ...recent.filter((x) => x.name !== r.name)].slice(0, 5);
+  save(K.recent, recent);
+}
+function resetSearch() { $('q').value = ''; $('results').replaceChildren(); $('places').hidden = false; }
+
+// ---------- routes
+let plan = null; // { dest, options: [{ route, label, recommended, score, hits }], sel }
+async function openRoutes(dest) {
+  plan = { dest, options: [], sel: 0 };
+  show('routes');
+  $('routes-title').textContent = `Útvonalak ide: ${dest.name}`;
+  $('start-nav').disabled = true;
+  $('route-list').replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: 'Útvonalat tervezek…' }));
+  destPin.setLngLat([dest.lng, dest.lat]).addTo(map);
+  let from;
+  try { from = await getPos(); } catch { return routeError('Nem találom a helyed, ezért nem tudok útvonalat tervezni.'); }
+  try {
+    const raw = await fetchRoutes(from, dest);
+    const scored = raw.map((r) => ({ ...r, ...scoreRoute(r.coords, potholes) }));
+    plan.options = labelRoutes(scored).map((o) => ({ ...o, route: scored[o.i] }));
+    plan.fastest = scored.reduce((a, b) => (b.duration < a.duration ? b : a));
+    plan.sel = 0;
+    renderRoutes();
+    const b = new maplibregl.LngLatBounds();
+    for (const o of plan.options) for (const c of o.route.coords) b.extend(c);
+    map.fitBounds(b, { padding: { top: 90, left: 40, right: 40, bottom: document.querySelector('#v-routes .sheet').offsetHeight + 30 }, duration: 700 });
+  } catch { routeError('Most nem sikerült útvonalat tervezni. Ellenőrizd az internetet, és próbáld újra.'); }
+}
+function routeError(text) {
+  const retry = el('button', { className: 'secondary ring', textContent: 'Újra' });
+  retry.addEventListener('click', () => openRoutes(plan.dest));
+  $('route-list').replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: text }), retry);
+}
+function renderRoutes() {
+  const cards = plan.options.map((o, i) => {
+    const r = o.route;
+    const color = qualityColor(r.score);
+    const note = r.hits.length ? `${r.hits.length} kátyú az úton` : 'nincs ismert kátyú';
+    const head = el('div', { className: 'rrow' },
+      el('span', { style: 'display:flex;align-items:center;gap:8px' }, el('span', { className: 'dot', style: `background:${color}` }), el('b', { textContent: o.label, style: 'font-weight:600' }),
+        ...(o.recommended && plan.options.length > 1 ? [el('span', { className: 'badge', textContent: 'Ajánlott' })] : [])),
+      el('b', { textContent: formatDur(r.duration), style: 'font-size:18px' }));
+    const meta = el('div', { className: 'rrow', style: 'font-size:12.5px' }, el('span', { className: 'muted', textContent: `${formatDist(r.distance)}, érk. ${clock(new Date(Date.now() + r.duration * 1000))}` }), el('span', { textContent: note, style: `color:${color}` }));
+    const fill = el('span', { style: `width:${r.score}%;background:${color};animation-delay:${0.3 + i * 0.1}s` });
+    const bar = el('div', { className: 'rrow' }, el('span', { className: 'muted', style: 'font-size:11.5px;width:62px', textContent: 'Útminőség' }), el('span', { className: 'bar' }, fill), el('b', { style: 'font-size:12px;width:48px;text-align:right', textContent: `${r.score}/100` }));
+    const card = el('button', { className: 'rcard enter', style: `animation-delay:${i * 0.1}s` }, head, meta, bar);
+    card.setAttribute('aria-pressed', String(i === plan.sel));
+    card.addEventListener('click', () => { plan.sel = i; renderRoutes(); });
+    return card;
+  });
+  $('route-list').replaceChildren(...cards);
+  const chosen = plan.options[plan.sel];
+  $('start-label').textContent = `Indulás: ${chosen.label}`;
+  $('start-nav').disabled = false;
+  setRoutesOnMap({ type: 'FeatureCollection', features: plan.options.map((o, i) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: o.route.coords }, properties: { color: qualityColor(o.route.score), sel: i === plan.sel ? 1 : 0 } })) });
+}
+$('routes-back').addEventListener('click', () => { setRoutesOnMap(empty); destPin.remove(); show('home'); });
+document.querySelectorAll('[data-save]').forEach((b) => b.addEventListener('click', () => {
+  if (!plan) return;
+  places = { ...places, [b.dataset.save]: plan.dest };
+  save(K.places, places);
+  toast(b.dataset.save === 'home' ? 'Elmentettem otthonként.' : 'Elmentettem munkahelyként.');
+  renderHome();
+}));
+$('start-nav').addEventListener('click', () => startNav(plan.options[plan.sel]));
+$('free-drive').addEventListener('click', () => startNav(null));
+
+// ---------- navigation
+let nav = null, wakeLock = null, following = true;
+async function startNav(option) {
+  // iPhone grants motion access only straight from a tap, so ask before anything awaits
+  const motionAsk = autoDetect && typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function' ? DeviceMotionEvent.requestPermission() : null;
+  nav = {
+    option, dest: plan?.dest || null, label: option?.label, startTime: Date.now(), distance: 0, newCount: 0,
+    offCount: 0, lastReroute: 0, dismissed: new Set(), alertId: null, arrived: false,
+  };
+  if (option) { setRoute(option.route); setRoutesOnMap({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: option.route.coords }, properties: { color: qualityColor(option.route.score), sel: 1 } }] }); }
+  else { setRoutesOnMap(empty); destPin.remove(); }
+  show('nav');
+  following = true;
+  $('n-auto').textContent = autoDetect ? 'Be' : 'Ki';
+  $('n-new').textContent = '0';
+  $('alert').hidden = true;
+  $('man-dist').textContent = option ? '–' : 'Kátyúgyűjtés';
+  $('man-text').textContent = 'Keresem a helyed…';
+  watchGps();
+  if (motionAsk) { try { if (await motionAsk !== 'granted') toast('A mozgásérzékelő engedélye nélkül csak kézzel tudsz kátyút jelezni.'); } catch { /* ignore */ } }
+  if (autoDetect) window.addEventListener('devicemotion', onMotion);
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* screen may dim */ }
+  if (pos) navFix(0);
+}
+function setRoute(route) {
+  nav.route = route;
+  nav.cum = cumulative(route.coords);
+  nav.total = nav.cum[nav.cum.length - 1];
+  nav.stepAt = route.steps.map((s) => project(route.coords, nav.cum, { lat: s.maneuver.location[1], lng: s.maneuver.location[0] }).along);
+  rescoreNav();
+}
+function rescoreNav() {
+  if (!nav?.route) return;
+  const s = scoreRoute(nav.route.coords, potholes);
+  nav.hits = s.hits;
+  nav.score = s.score;
+}
+function navFix(step) {
+  nav.distance += step;
+  $('n-speed').textContent = speed != null ? `${Math.round(speed * 3.6)} km/h` : '–';
+  if (following) {
+    const cam = { center: [pos.lng, pos.lat], zoom: 17, pitch: 45, duration: 800 };
+    if (heading != null && speed > 2) cam.bearing = heading;
+    map.easeTo(cam);
+  }
+  if (!nav.route) return freeDriveFix();
+
+  const { off, along } = project(nav.route.coords, nav.cum, pos);
+  if (off > 50) {
+    nav.offCount += 1;
+    if (nav.offCount >= 3 && Date.now() - nav.lastReroute > 15000) reroute();
+  } else nav.offCount = 0;
+
+  const remaining = Math.max(0, nav.total - along);
+  if (remaining < 30) return endNav(true);
+  const next = nav.stepAt.findIndex((a, i) => i > 0 && a > along + 5);
+  const step_ = nav.route.steps[next >= 0 ? next : nav.route.steps.length - 1];
+  const ins = instruction(step_);
+  $('man-dist').textContent = formatDist(Math.max(0, (next >= 0 ? nav.stepAt[next] : nav.total) - along));
+  $('man-text').textContent = step_.name ? `${ins.text}, ${step_.name}` : ins.text;
+  setArrow(ins.angle);
+  const left = nav.route.duration * (remaining / nav.total);
+  $('eta-time').textContent = formatDur(left);
+  $('eta-sub').textContent = `${formatDist(remaining)}, érkezés ${clock(new Date(Date.now() + left * 1000))}`;
+
+  const ahead = nav.hits.filter((h) => h.along > along && h.along - along <= 2000);
+  $('ahead-dot').style.background = ahead.length ? 'var(--mid)' : 'var(--good)';
+  $('ahead-text').textContent = ahead.length ? `Előttünk 2 km-en ${ahead.length} kátyú` : 'Előttünk 2 km-en nincs ismert kátyú';
+  const soon = ahead.filter((h) => h.along - along <= 250 && !nav.dismissed.has(h.id)).sort((a, b) => a.along - b.along)[0];
+  showAlert(soon ? potholes.find((p) => p.id === soon.id) : null, soon ? soon.along - along : 0);
+}
+function freeDriveFix() {
+  $('man-dist').textContent = speed != null ? `${Math.round(speed * 3.6)} km/h` : 'Kátyúgyűjtés';
+  $('man-text').textContent = autoDetect ? 'Vezess nyugodtan, figyelem az utat' : 'Az automatikus észlelés ki van kapcsolva';
+  setArrow(0);
+  $('eta-time').textContent = formatDist(nav.distance);
+  $('eta-sub').textContent = `megtett út, ${formatDur((Date.now() - nav.startTime) / 1000)}`;
+  const near = potholes.map((p) => ({ p, d: metres(pos, p) })).filter((x) => x.d <= 300);
+  $('ahead-dot').style.background = near.length ? 'var(--mid)' : 'var(--good)';
+  $('ahead-text').textContent = near.length ? `300 m-en belül ${near.length} kátyú` : 'A közelben nincs ismert kátyú';
+  const soon = near.filter((x) => x.d <= 120 && !nav.dismissed.has(x.p.id)).sort((a, b) => a.d - b.d)[0];
+  showAlert(soon?.p || null, soon?.d || 0);
+}
+function setArrow(angle) {
+  const icon = $('man-icon');
+  if (angle === null) {
+    icon.innerHTML = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 22v-5M12 7V2"/></svg>';
+    return;
+  }
+  if (!$('man-arrow')) icon.innerHTML = '<svg id="man-arrow" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V5M6 11l6-6 6 6"/></svg>';
+  $('man-arrow').style.transform = `rotate(${angle}deg)`;
+}
+function showAlert(p, dist) {
+  if (!p) { $('alert').hidden = true; nav.alertId = null; return; }
+  nav.alertId = p.id;
+  $('alert-title').textContent = `${p.severity === 'high' ? 'Mély kátyú' : 'Kátyú'} ${formatDist(dist)}-re`;
+  $('alert-sub').textContent = `${p.count}× jelezték`;
+  if ($('alert').hidden) { $('alert').hidden = false; navigator.vibrate?.(40); }
+}
+$('alert-yes').addEventListener('click', () => {
+  const p = potholes.find((x) => x.id === nav?.alertId);
+  if (p) { p.count += 1; p.t = Date.now(); savePotholes(); }
+  nav?.dismissed.add(nav.alertId); $('alert').hidden = true; toast('Köszönöm, megerősítve.');
+});
+$('alert-no').addEventListener('click', () => {
+  const id = nav?.alertId;
+  potholes = potholes.filter((x) => x.id !== id); savePotholes();
+  nav?.dismissed.add(id); $('alert').hidden = true; toast('Kivettem a térképről.');
+});
+async function reroute() {
+  nav.lastReroute = Date.now();
+  toast('Letértél az útról, új útvonalat tervezek.');
+  try {
+    const raw = await fetchRoutes(pos, nav.dest);
+    const scored = raw.map((r) => ({ ...r, ...scoreRoute(r.coords, potholes) }));
+    const labelled = labelRoutes(scored);
+    const pick = labelled.find((o) => o.label === nav.label) || labelled[0];
+    setRoute(scored[pick.i]);
+    setRoutesOnMap({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: nav.route.coords }, properties: { color: qualityColor(nav.score), sel: 1 } }] });
+    nav.offCount = 0;
+  } catch { toast('Nem sikerült új útvonalat tervezni, újrapróbálom.'); }
+}
 function onMotion(e) {
   const a = e.accelerationIncludingGravity;
   if (!a || !pos) return;
   const hit = detector.push({ ax: a.x, ay: a.y, az: a.z }, performance.now(), speed);
   if (!hit) return;
   const before = potholes.length;
-  potholes = addHit(potholes, { id: crypto.randomUUID(), lat: pos.lat, lng: pos.lng, t: Date.now(), severity: hit.severity, source: 'auto' });
-  save(KEY, potholes);
-  refresh();
-  if (navigator.vibrate) navigator.vibrate(60);
+  potholes = addHit(potholes, { id: uid(), lat: pos.lat, lng: pos.lng, t: Date.now(), severity: hit.severity, source: 'auto' });
+  savePotholes();
+  navigator.vibrate?.(60);
+  if (potholes.length > before && nav) { nav.newCount += 1; $('n-new').textContent = nav.newCount; }
   toast(potholes.length > before ? (hit.severity === 'high' ? 'Mély kátyút rögzítettem.' : 'Kátyút rögzítettem.') : 'Ismert kátyú, megerősítve.');
 }
-
-async function start() {
-  // iPhone asks for motion permission, and only from a tap
-  if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-    try {
-      if (await DeviceMotionEvent.requestPermission() !== 'granted') { toast('A rázkódásérzékelő engedélye nélkül csak kézzel tudsz kátyút jelezni.'); }
-    } catch { toast('Nem sikerült engedélyt kérni a rázkódásérzékelőhöz.'); }
-  }
-  window.addEventListener('devicemotion', onMotion);
-  watchGps();
-  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* screen may dim; detection still works while open */ }
-  running = true;
-  $('go').setAttribute('aria-pressed', 'true');
-  $('go-label').textContent = 'Állj';
-  $('status-title').textContent = 'Kátyúfigyelés bekapcsolva';
-  $('status-text').textContent = 'Keresem a helyed…';
-}
-function stop() {
-  window.removeEventListener('devicemotion', onMotion);
-  wakeLock?.release?.();
-  wakeLock = null;
-  running = false;
-  $('go').setAttribute('aria-pressed', 'false');
-  $('go-label').textContent = 'Indulás';
-  $('status-title').textContent = 'Kátyúfigyelés kikapcsolva';
-  $('status-text').textContent = `Ezen az úton ${(distance / 1000).toFixed(1).replace('.', ',')} km-t tettél meg.`;
-}
-$('go').addEventListener('click', () => (running ? stop() : start()));
+map.on('dragstart', () => { if (nav) following = false; });
+$('recenter').addEventListener('click', () => { following = true; if (pos) navFix(0); });
+$('end-nav').addEventListener('click', () => endNav(false));
 document.addEventListener('visibilitychange', async () => {
-  if (running && document.visibilityState === 'visible' && !wakeLock) {
-    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* ignore */ }
+  if (nav && document.visibilityState === 'visible' && !wakeLock) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* ignore */ } }
+});
+
+function endNav(arrived) {
+  if (!nav) return;
+  const n = nav;
+  nav = null;
+  window.removeEventListener('devicemotion', onMotion);
+  wakeLock?.release?.(); wakeLock = null;
+  map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
+  setRoutesOnMap(empty); destPin.remove();
+
+  $('sum-title').textContent = arrived ? 'Megérkeztél' : n.option ? 'Út vége' : 'Kátyúgyűjtés vége';
+  $('sum-sub').textContent = [n.dest?.name, clock(new Date()), n.label ? n.label.toLowerCase() + ' útvonalon' : ''].filter(Boolean).join(', ');
+  $('sum-worth').hidden = !n.option;
+  if (n.option && plan?.fastest) {
+    const extra = Math.round((n.option.route.duration - plan.fastest.duration) / 60);
+    $('sum-extra').textContent = `+${Math.max(0, extra)} perc`;
+    const avoided = Math.max(0, plan.fastest.hits.length - n.option.route.hits.length);
+    $('sum-avoided').textContent = `${avoided} kátyú`;
   }
+  $('sum-dist').textContent = formatDist(n.distance);
+  $('sum-time').textContent = formatDur((Date.now() - n.startTime) / 1000);
+  $('sum-new').textContent = n.newCount;
+  $('sum-quality').textContent = n.option ? `${n.score}/100, ${qualityWord(n.score)}` : '–';
+  $('rating').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+  show('summary');
+}
+$('rating').addEventListener('click', (e) => {
+  if (e.target.tagName !== 'BUTTON') return;
+  $('rating').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === e.target)));
 });
+$('sum-done').addEventListener('click', () => { resetSearch(); renderHome(); show('home'); });
 
-// --- manual report
-$('report').addEventListener('click', () => {
-  if (!pos) { toast('Még nem tudom, hol vagy.'); return; }
-  potholes = addHit(potholes, { id: crypto.randomUUID(), lat: pos.lat, lng: pos.lng, t: Date.now(), severity: 'high', source: 'manual' });
-  save(KEY, potholes);
-  refresh();
+// ---------- manual report
+const openReport = () => { watchGps(); $('dlg-report').showModal(); };
+$('home-report').addEventListener('click', openReport);
+$('nav-report').addEventListener('click', openReport);
+$('report-cancel').addEventListener('click', () => $('dlg-report').close());
+document.querySelectorAll('[data-sev]').forEach((b) => b.addEventListener('click', async () => {
+  $('dlg-report').close();
+  let here;
+  try { here = await getPos(8000); } catch { toast('Még nem tudom, hol vagy, ezért nem tudom rögzíteni.'); return; }
+  potholes = addHit(potholes, { id: uid(), lat: here.lat, lng: here.lng, t: Date.now(), severity: b.dataset.sev, source: 'manual' });
+  savePotholes();
+  if (nav) { nav.newCount += 1; $('n-new').textContent = nav.newCount; }
   toast('Köszönöm, rögzítettem a kátyút.');
-});
+}));
 
-// --- settings
+// ---------- settings
 const sensWord = (v) => (v >= 8 ? 'magas' : v >= 5.5 ? 'közepes' : 'alacsony');
 $('sens').value = sensitivity;
 $('sens-label').textContent = sensWord(sensitivity);
+$('auto').checked = autoDetect;
 $('sens').addEventListener('input', (e) => {
   sensitivity = Number(e.target.value);
   detector.setThreshold(13 - sensitivity);
   $('sens-label').textContent = sensWord(sensitivity);
-  save(SENS_KEY, sensitivity);
+  save(K.sens, sensitivity);
 });
-$('settings').addEventListener('click', () => $('dlg').showModal());
-$('close').addEventListener('click', () => $('dlg').close());
+$('auto').addEventListener('change', (e) => { autoDetect = e.target.checked; save(K.auto, autoDetect); });
+$('open-settings').addEventListener('click', () => $('dlg-settings').showModal());
+$('settings-close').addEventListener('click', () => $('dlg-settings').close());
+$('forget-places').addEventListener('click', () => { places = {}; recent = []; save(K.places, places); save(K.recent, recent); renderHome(); toast('Mentett helyek törölve.'); });
 let confirmClear = false;
 $('clear').addEventListener('click', () => {
   if (!confirmClear) { confirmClear = true; $('clear').textContent = 'Biztos? Koppints újra'; return; }
-  potholes = [];
-  save(KEY, potholes);
-  refresh();
-  confirmClear = false;
-  $('clear').textContent = 'Minden kátyú törlése';
-  $('dlg').close();
-  toast('Minden kátyú törölve.');
+  potholes = []; savePotholes();
+  confirmClear = false; $('clear').textContent = 'Minden kátyú törlése';
+  $('dlg-settings').close(); toast('Minden kátyú törölve.');
 });
 
-// --- offline shell
+renderHome();
+show('home');
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

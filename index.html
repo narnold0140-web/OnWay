@@ -14,99 +14,270 @@
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
 <style>
-:root{--bg:#0F1B26;--sheet:#142230;--surface:#1C2D3D;--line:#2A3E51;--ink:#EAF1F6;--muted:#9FB2C1;--accent:#FF7A59;--on-accent:#1A0E0A;--good:#5FD39A;--mid:#F2C14E;--bad:#FF5F57;--ease:cubic-bezier(.2,0,0,1)}
-*{box-sizing:border-box}
+:root{--bg:#0F1B26;--sheet:#142230;--card:#18283A;--surface:#1C2D3D;--line:#2A3E51;--ink:#EAF1F6;--muted:#9FB2C1;--accent:#FF7A59;--on-accent:#1A0E0A;--good:#5FD39A;--mid:#F2C14E;--bad:#FF5F57;--ease:cubic-bezier(.2,0,0,1);--top:env(safe-area-inset-top);--bottom:env(safe-area-inset-bottom)}
+*{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 Rubik,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;overflow:hidden}
-button{font:inherit;color:inherit;cursor:pointer;border:none;-webkit-tap-highlight-color:transparent;transition:transform 160ms var(--ease),background-color .2s}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:none;background:none;-webkit-tap-highlight-color:transparent;transition:transform 160ms var(--ease),background-color .2s,box-shadow .2s}
 button:active{transform:scale(.96)}
-button:focus-visible{outline:2px solid #FF9A80;outline-offset:3px}
+button:focus-visible,input:focus-visible{outline:2px solid #FF9A80;outline-offset:3px}
+button:disabled{opacity:.45;cursor:not-allowed}
+[hidden]{display:none!important}
 #map{position:fixed;inset:0}
-.top{position:fixed;top:calc(env(safe-area-inset-top) + 14px);left:16px;right:16px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none}
-.greet{background:rgba(20,34,48,.92);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07),0 8px 24px rgba(0,0,0,.35);border-radius:16px;padding:10px 14px;pointer-events:auto}
-.greet b{display:block;font-size:20px;font-weight:700}
-.greet span{font-size:13px;color:var(--muted)}
-.icon-btn{width:48px;height:48px;border-radius:16px;background:rgba(20,34,48,.92);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),0 8px 24px rgba(0,0,0,.35);display:grid;place-items:center;pointer-events:auto}
-.sheet{position:fixed;left:0;right:0;bottom:0;background:var(--sheet);border-radius:24px 24px 0 0;box-shadow:0 -1px 0 rgba(255,255,255,.05),0 -12px 28px rgba(0,0,0,.35);padding:18px 18px calc(env(safe-area-inset-bottom) + 18px);display:flex;flex-direction:column;gap:14px;max-width:560px;margin:0 auto}
-.row{display:flex;align-items:center;gap:14px}
-.status{flex:1;min-width:0}
-.status b{display:block;font-size:19px;font-weight:600}
-.status span{font-size:14px;color:var(--muted)}
-.go{flex:none;width:84px;height:84px;border-radius:42px;background:var(--accent);color:var(--on-accent);font-weight:700;font-size:15px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;box-shadow:0 8px 20px rgba(255,122,89,.3),inset 0 1px 0 rgba(255,255,255,.25)}
-.go[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
+.view{position:fixed;inset:0;pointer-events:none}
+.view>*{pointer-events:auto}
+.ring{box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+.float{background:rgba(20,34,48,.94);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),0 8px 24px rgba(0,0,0,.35)}
+.icon-btn{width:48px;height:48px;border-radius:16px;display:grid;place-items:center}
+.primary{height:54px;border-radius:16px;background:var(--accent);color:var(--on-accent);font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+.secondary{height:52px;border-radius:16px;background:var(--card);font-weight:600;display:flex;align-items:center;justify-content:center;gap:10px;width:100%}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-width:560px;margin:0 auto;background:var(--sheet);border-radius:24px 24px 0 0;box-shadow:0 -1px 0 rgba(255,255,255,.05),0 -12px 28px rgba(0,0,0,.35);padding:16px 18px calc(var(--bottom) + 18px);display:flex;flex-direction:column;gap:14px}
+.muted{color:var(--muted)}
+h1,h2{margin:0;text-wrap:balance}
+/* home */
+.home{background:var(--sheet);overflow-y:auto;pointer-events:auto}
+.hero{position:relative;height:300px;background:#0E1A25}
+.hero>svg{position:absolute;inset:0;width:100%;height:100%}
+.hero-top{position:absolute;top:calc(var(--top) + 16px);left:20px;right:20px;display:flex;justify-content:space-between;align-items:center}
+.hero h1{position:absolute;top:calc(var(--top) + 78px);left:20px;max-width:250px;font-size:32px;line-height:1.08;letter-spacing:-.01em}
+.home-body{position:relative;margin-top:-22px;background:var(--sheet);border-radius:24px 24px 0 0;box-shadow:0 -1px 0 rgba(255,255,255,.05),0 -12px 28px rgba(0,0,0,.35);padding:22px 20px calc(var(--bottom) + 24px);display:flex;flex-direction:column;gap:18px;max-width:560px;margin-inline:auto}
+.usual{display:flex;align-items:center;gap:14px}
+.usual b{display:block;font-size:20px;font-weight:600}
+.go{flex:none;width:88px;height:88px;border-radius:44px;background:var(--accent);color:var(--on-accent);font-weight:700;font-size:15px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;box-shadow:0 8px 20px rgba(255,122,89,.3),inset 0 1px 0 rgba(255,255,255,.25)}
+.search{display:flex;align-items:center;gap:12px;height:54px;border-radius:16px;background:var(--surface);padding:0 16px;color:var(--muted)}
+.search:focus-within{box-shadow:0 0 0 2px #FF9A80}
+.search input{flex:1;border:none;outline:none;background:transparent;font-size:16px;color:var(--ink)}
+.list{display:flex;flex-direction:column}
+.item{display:flex;align-items:center;gap:14px;min-height:60px;text-align:left;width:100%;border-radius:12px;padding:6px 8px;margin-inline:-8px;width:calc(100% + 16px)}
+.item:hover{background:rgba(255,255,255,.03)}
+.item+.item{box-shadow:0 -1px 0 #243849}
+.item .ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none;background:var(--surface);color:var(--muted)}
+.item b{display:block;font-weight:500}
+.item small{display:block;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.label{font-size:15px;color:var(--muted)}
+/* routes */
+.back{position:absolute;top:calc(var(--top) + 14px);left:16px}
+.rcard{text-align:left;width:100%;padding:12px 14px;border-radius:18px;background:var(--card);box-shadow:inset 0 0 0 1.5px var(--line);display:flex;flex-direction:column;gap:6px}
+.rcard[aria-pressed=true]{background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--accent)}
+.rrow{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.badge{font-size:11px;font-weight:600;color:#FF9A80;background:rgba(255,122,89,.15);border-radius:999px;padding:2px 8px}
+.bar{flex:1;height:6px;border-radius:3px;background:#243849;overflow:hidden}
+.bar>span{display:block;height:6px;border-radius:3px;transform-origin:left;animation:grow .8s var(--ease) backwards}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{height:36px;padding:0 12px;border-radius:999px;background:var(--card);font-size:13px;font-weight:500}
+/* nav */
+.man{position:absolute;top:calc(var(--top) + 14px);left:16px;right:16px;border-radius:22px;padding:14px;display:flex;align-items:center;gap:14px;background:var(--surface)}
+.man .arrow{width:56px;height:56px;border-radius:16px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;flex:none}
+.man .arrow svg{transition:transform .3s var(--ease)}
+.man b{font-size:28px;font-weight:700;letter-spacing:-.02em;display:block}
+.man span{font-size:14px;color:#C5D3DE}
+.pill{position:absolute;top:calc(var(--top) + 118px);left:16px;border-radius:999px;padding:7px 12px;font-size:13px;display:flex;gap:8px;align-items:center}
+.alert{position:absolute;top:calc(var(--top) + 166px);left:16px;right:16px;border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:12px;background:var(--surface);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07),0 10px 30px rgba(0,0,0,.45);animation:drop .4s var(--ease) backwards}
+.alert .btns{display:flex;gap:8px}
+.alert .btns button{flex:1;height:44px;border-radius:12px;background:var(--line);font-weight:600}
+.alert .btns button+button{background:transparent;box-shadow:inset 0 0 0 1px var(--line);font-weight:500}
+.side{position:absolute;right:16px;bottom:calc(var(--bottom) + 210px);display:flex;flex-direction:column;gap:10px}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.stat{background:#18283A;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);border-radius:14px;padding:10px 12px}
+.stat{background:var(--card);border-radius:14px;padding:10px 12px}
 .stat span{display:block;font-size:12px;color:var(--muted)}
 .stat b{font-size:18px;font-weight:700}
-.report{height:52px;border-radius:16px;background:#18283A;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);display:flex;align-items:center;justify-content:center;gap:10px;font-weight:600}
-.report:disabled{opacity:.45;cursor:not-allowed}
-.toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 92px);transform:translate(-50%,-12px);opacity:0;background:var(--surface);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),0 10px 30px rgba(0,0,0,.45);border-radius:14px;padding:10px 14px;font-size:14px;max-width:calc(100% - 32px);transition:opacity .2s,transform .25s var(--ease);pointer-events:none}
+/* summary */
+.summary{background:var(--bg);overflow-y:auto;pointer-events:auto;padding:calc(var(--top) + 32px) 16px calc(var(--bottom) + 24px)}
+.summary .wrap{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.check{width:60px;height:60px;border-radius:20px;background:rgba(255,122,89,.14);color:var(--accent);display:grid;place-items:center;margin:0 auto;animation:pop .5s var(--ease) backwards}
+.big{font-size:30px;font-weight:700}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.seg{display:flex;gap:8px}
+.seg button{flex:1;height:48px;border-radius:14px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);font-weight:600}
+.seg button[aria-pressed=true]{background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--accent)}
+/* misc */
+.toast{position:fixed;left:50%;top:calc(var(--top) + 14px);transform:translate(-50%,-12px);opacity:0;background:var(--surface);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),0 10px 30px rgba(0,0,0,.45);border-radius:14px;padding:10px 14px;font-size:14px;max-width:calc(100% - 32px);transition:opacity .2s,transform .25s var(--ease);pointer-events:none;z-index:10}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 dialog{background:var(--sheet);color:var(--ink);border:none;border-radius:22px;padding:20px;width:min(420px,calc(100% - 32px));box-shadow:0 20px 60px rgba(0,0,0,.6)}
 dialog::backdrop{background:rgba(5,10,15,.6)}
-dialog h2{margin:0 0 12px;font-size:20px}
-label.field{display:flex;flex-direction:column;gap:8px;font-size:14px;color:var(--muted);margin:12px 0}
+dialog h2{font-size:20px;margin-bottom:12px}
+dialog .row{display:flex;gap:8px;margin-top:14px}
+dialog .row>*{flex:1}
 input[type=range]{accent-color:var(--accent);width:100%}
-.dlg-btns{display:flex;gap:8px;margin-top:16px}
-.dlg-btns button{flex:1;height:46px;border-radius:12px;background:var(--surface);font-weight:600}
-.dlg-btns .primary{background:var(--accent);color:var(--on-accent)}
-.puck{width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px var(--good),0 0 0 14px rgba(95,211,154,.18)}
+.puck{width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px var(--good)}
+.puck::after{content:"";position:absolute;inset:-14px;border-radius:50%;background:rgba(95,211,154,.25);animation:pulse 2s ease-out infinite}
+.pin{width:22px;height:22px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--ink);box-shadow:0 0 0 3px var(--bg)}
 .maplibregl-popup-content{background:var(--sheet);color:var(--ink);border-radius:14px;font:14px Rubik,system-ui,sans-serif;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .maplibregl-popup-tip{border-top-color:var(--sheet)!important;border-bottom-color:var(--sheet)!important}
-.maplibregl-popup-content button{margin-top:8px;height:36px;padding:0 12px;border-radius:10px;background:var(--surface);color:var(--ink)}
+.maplibregl-popup-content button{margin-top:8px;height:36px;padding:0 12px;border-radius:10px;background:var(--surface)}
 .maplibregl-ctrl-attrib{background:rgba(20,34,48,.8)!important;color:var(--muted)}
 .maplibregl-ctrl-attrib a{color:var(--muted)!important}
+.route-line{stroke-dasharray:260;stroke-dashoffset:260;animation:draw 1.1s var(--ease) .25s forwards}
+.pdot{transform-box:fill-box;transform-origin:center;animation:dotin .35s var(--ease) backwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes dotin{from{transform:scale(0)}}
+@keyframes grow{from{transform:scaleX(0)}}
+@keyframes drop{from{transform:translateY(-12px);opacity:0;filter:blur(4px)}}
 @keyframes rise{from{transform:translateY(12px);opacity:0;filter:blur(4px)}}
-.sheet>*{animation:rise .4s var(--ease) backwards}
-.sheet>*:nth-child(2){animation-delay:.1s}.sheet>*:nth-child(3){animation-delay:.2s}
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@keyframes pop{0%{transform:scale(.5);opacity:0}70%{transform:scale(1.06)}100%{transform:scale(1)}}
+@keyframes pulse{0%{transform:scale(.6);opacity:.6}100%{transform:scale(1.4);opacity:0}}
+.enter{animation:rise .4s var(--ease) backwards}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.route-line{stroke-dashoffset:0}}
 </style>
 </head>
 <body>
-<div id="map" role="application" aria-label="Kátyútérkép"></div>
-
-<div class="top">
-  <div class="greet"><b id="greeting">Szia!</b><span id="subline">Kátyútérkép a környékeden</span></div>
-  <div style="display:flex;gap:8px">
-    <button class="icon-btn" id="locate" aria-label="Ugrás a helyemre">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg>
-    </button>
-    <button class="icon-btn" id="settings" aria-label="Beállítások">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg>
-    </button>
-  </div>
-</div>
-
+<div id="map" role="application" aria-label="Térkép"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<section class="sheet" aria-label="Vezérlés">
-  <div class="row">
-    <div class="status"><b id="status-title">Kátyúfigyelés kikapcsolva</b><span id="status-text">Tedd a telefont tartóba, és indulj el.</span></div>
-    <button class="go" id="go" aria-pressed="false">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 21 3l-8 18-2-8-8-2z"></path></svg>
-      <span id="go-label">Indulás</span>
-    </button>
+<!-- HOME -->
+<section class="view home" id="v-home" aria-label="Kezdőlap">
+  <div class="hero">
+    <svg viewBox="0 0 390 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0E1A25"/><stop offset="1" stop-color="#1B3042"/></linearGradient>
+        <radialGradient id="beam" cx=".5" cy="1" r=".7"><stop offset="0" stop-color="#FFD7A0" stop-opacity=".22"/><stop offset="1" stop-color="#FFD7A0" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="390" height="136" fill="url(#sky)"/>
+      <g fill="#EAF1F6" opacity=".55"><circle cx="40" cy="30" r="1"/><circle cx="120" cy="54" r="1.2"/><circle cx="210" cy="22" r=".9"/><circle cx="262" cy="64" r="1"/><circle cx="372" cy="110" r="1"/></g>
+      <circle cx="304" cy="76" r="13" fill="#E6EEF4" opacity=".9"/><circle cx="309" cy="72" r="12" fill="#152636"/>
+      <path d="M0 136 V124 H24 V116 H40 V126 H66 V110 H82 V120 H120 V128 H170 V114 H186 V122 H230 V118 H252 V128 H330 V112 H348 V122 H390 V136z" fill="#162838"/>
+      <rect y="135" width="390" height="165" fill="#101C27"/>
+      <path d="M280 135 L300 135 L470 300 L70 300z" fill="#1C2935"/>
+      <path d="M280 135 L300 135 L470 300 L70 300z" fill="url(#beam)"/>
+      <path d="M280 135 L70 300 M300 135 L470 300" stroke="#C9D4DD" stroke-opacity=".45" stroke-width="2"/>
+      <g stroke="#C9D4DD" stroke-opacity=".55" stroke-linecap="round"><path d="M289 142 L288.6 146" stroke-width="1"/><path d="M287.7 156 L287 163" stroke-width="1.3"/><path d="M285.8 176 L284.6 188" stroke-width="1.8"/><path d="M283 206 L281 226" stroke-width="2.4"/><path d="M278.6 250 L275.6 282" stroke-width="3.2"/></g>
+      <ellipse cx="215" cy="222" rx="12" ry="4" fill="#0A121A"/><ellipse cx="330" cy="208" rx="10" ry="3.4" fill="#0A121A"/><ellipse cx="372" cy="270" rx="20" ry="6.5" fill="#0A121A"/>
+      <circle class="pdot" style="animation-delay:.8s" cx="215" cy="210" r="3" fill="#FF7A59"/><circle class="pdot" style="animation-delay:1s" cx="330" cy="198" r="2.6" fill="#FF7A59"/><circle class="pdot" style="animation-delay:1.15s" cx="372" cy="255" r="3.4" fill="#FF7A59"/>
+      <path class="route-line" d="M180 302 C182 270 250 252 252 222 S270 170 286 140" stroke="#5FD39A" stroke-opacity=".25" stroke-width="12" stroke-linecap="round" fill="none"/>
+      <path class="route-line" d="M180 302 C182 270 250 252 252 222 S270 170 286 140" stroke="#5FD39A" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+    </svg>
+    <div class="hero-top">
+      <span style="font-size:20px;font-weight:700">OnWay</span>
+      <button class="icon-btn float" id="open-settings" aria-label="Beállítások">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+      </button>
+    </div>
+    <h1 id="greeting">Szia!<br>Kerüljük ki a kátyúkat?</h1>
   </div>
-  <div class="stats">
-    <div class="stat"><span>Ma találva</span><b id="s-today">0</b></div>
-    <div class="stat"><span>Összes kátyú</span><b id="s-total">0</b></div>
-    <div class="stat"><span>Megtett út</span><b id="s-dist">0 km</b></div>
+  <div class="home-body">
+    <div id="usual-wrap" class="enter" hidden>
+      <div class="label" id="usual-label" style="margin-bottom:10px">Szokásos utad</div>
+      <div class="usual">
+        <div style="flex:1"><b id="usual-title"></b><span class="muted" id="usual-sub" style="font-size:15px"></span></div>
+        <button class="go" id="usual-go"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 21 3l-8 18-2-8-8-2z"/></svg>Indulás</button>
+      </div>
+    </div>
+    <label class="search enter" style="animation-delay:.08s">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="Hová mész?" aria-label="Úti cél keresése" autocomplete="off" enterkeyhint="search">
+    </label>
+    <div class="list" id="results" aria-live="polite"></div>
+    <div class="list enter" id="places" style="animation-delay:.16s"></div>
+    <div style="display:flex;flex-direction:column;gap:10px" class="enter">
+      <button class="secondary ring" id="free-drive">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5FD39A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14M6 17l1.5-5.5A2 2 0 0 1 9.4 10h5.2a2 2 0 0 1 1.9 1.5L18 17M7 17v2M17 17v2"/></svg>
+        Csak vezetek, gyűjtöm a kátyúkat
+      </button>
+      <button class="secondary ring" id="home-report">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF7A59" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3zM12 10v4M12 17v.5"/></svg>
+        Kátyút látok
+      </button>
+    </div>
   </div>
-  <button class="report" id="report" disabled>
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF7A59" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3zM12 10v4M12 17v.5"></path></svg>
-    Kátyút látok
-  </button>
 </section>
 
-<dialog id="dlg">
+<!-- ROUTES -->
+<section class="view" id="v-routes" aria-label="Útvonal választása" hidden>
+  <button class="icon-btn float back" id="routes-back" aria-label="Vissza">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+  </button>
+  <div class="sheet">
+    <div class="rrow"><h2 style="font-size:20px;font-weight:600" id="routes-title">Útvonalak</h2></div>
+    <div id="route-list" style="display:flex;flex-direction:column;gap:8px"><p class="muted" style="margin:0">Útvonalat tervezek…</p></div>
+    <div class="chips" id="save-chips">
+      <button class="chip ring" data-save="home">Mentés otthonként</button>
+      <button class="chip ring" data-save="work">Mentés munkahelyként</button>
+    </div>
+    <button class="primary" id="start-nav" disabled>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 21 3l-8 18-2-8-8-2z"/></svg>
+      <span id="start-label">Indulás</span>
+    </button>
+  </div>
+</section>
+
+<!-- NAVIGATION -->
+<section class="view" id="v-nav" aria-label="Navigáció" hidden>
+  <div class="man float">
+    <div class="arrow" id="man-icon"><svg id="man-arrow" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V5M6 11l6-6 6 6"/></svg></div>
+    <div><b id="man-dist">–</b><span id="man-text">Keresem a helyed…</span></div>
+  </div>
+  <div class="pill float" id="ahead"><span class="dot" id="ahead-dot" style="background:var(--good);width:8px;height:8px"></span><span id="ahead-text">Figyelem az utat</span></div>
+  <div class="alert" id="alert" hidden>
+    <div style="display:flex;align-items:center;gap:12px">
+      <div style="width:40px;height:40px;border-radius:12px;background:rgba(255,95,87,.16);color:var(--bad);display:grid;place-items:center;flex:none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3zM12 10v4M12 17v.5"/></svg></div>
+      <div><b id="alert-title" style="display:block;font-weight:600"></b><span class="muted" id="alert-sub" style="font-size:13px"></span></div>
+    </div>
+    <div class="btns"><button id="alert-yes">Még ott van</button><button id="alert-no">Már nincs</button></div>
+  </div>
+  <div class="side">
+    <button class="icon-btn float" id="nav-report" aria-label="Kátyú jelzése" style="color:var(--accent)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button class="icon-btn float" id="recenter" aria-label="Követés a térképen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+  </div>
+  <div class="sheet">
+    <div class="rrow">
+      <div><b id="eta-time" style="font-size:26px;font-weight:700;display:block">–</b><span class="muted" id="eta-sub" style="font-size:13px">–</span></div>
+      <button class="ring" id="end-nav" style="height:44px;padding:0 18px;border-radius:12px;background:var(--surface);font-weight:600">Befejezés</button>
+    </div>
+    <div class="stats">
+      <div class="stat"><span>Sebesség</span><b id="n-speed">–</b></div>
+      <div class="stat"><span>Új kátyú</span><b id="n-new">0</b></div>
+      <div class="stat"><span>Auto-észlelés</span><b id="n-auto">Be</b></div>
+    </div>
+  </div>
+</section>
+
+<!-- SUMMARY -->
+<section class="view summary" id="v-summary" aria-label="Út összegzés" hidden>
+  <div class="wrap">
+    <div class="check"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <div style="text-align:center"><h2 id="sum-title" style="font-size:28px;font-weight:700">Megérkeztél</h2><span class="muted" id="sum-sub" style="font-size:14px"></span></div>
+    <div class="ring" style="background:var(--surface);border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:12px" id="sum-worth">
+      <span style="font-size:15px;font-weight:600">Megérte?</span>
+      <div style="display:flex;gap:12px">
+        <div style="flex:1"><div class="big" id="sum-extra">–</div><span class="muted" style="font-size:12.5px" id="sum-extra-sub">a leggyorsabbhoz képest</span></div>
+        <div style="width:1px;background:var(--line)"></div>
+        <div style="flex:1"><div class="big" style="color:var(--accent)" id="sum-avoided">–</div><span class="muted" style="font-size:12.5px">elkerülve</span></div>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="stat ring"><span>Megtett táv</span><b id="sum-dist">–</b></div>
+      <div class="stat ring"><span>Menetidő</span><b id="sum-time">–</b></div>
+      <div class="stat ring"><span>Új kátyú rögzítve</span><b id="sum-new">0</b></div>
+      <div class="stat ring"><span>Útminőség</span><b id="sum-quality">–</b></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <span style="font-size:13px;font-weight:600;color:#C5D3DE">Milyen volt az út?</span>
+      <div class="seg" id="rating"><button aria-pressed="false">Sima</button><button aria-pressed="false">Elfogadható</button><button aria-pressed="false">Rázós</button></div>
+    </div>
+    <button class="primary" id="sum-done" style="margin-top:8px">Kész</button>
+  </div>
+</section>
+
+<!-- REPORT -->
+<dialog id="dlg-report">
+  <h2>Milyen kátyút látsz?</h2>
+  <p class="muted" style="margin:0;font-size:14px">A mostani helyedre rögzítem.</p>
+  <div class="row"><button class="secondary ring" data-sev="mid">Kisebb kátyú</button><button class="secondary ring" data-sev="high" style="color:var(--bad)">Mély kátyú</button></div>
+  <div class="row"><button class="secondary" id="report-cancel">Mégse</button></div>
+</dialog>
+
+<!-- SETTINGS -->
+<dialog id="dlg-settings">
   <h2>Beállítások</h2>
-  <label class="field">Érzékenység: <span id="sens-label"></span>
+  <label class="muted" style="display:flex;flex-direction:column;gap:8px;font-size:14px">Automatikus észlelés érzékenysége: <span id="sens-label" style="color:var(--ink)"></span>
     <input type="range" id="sens" min="3" max="10" step="0.5">
   </label>
-  <p style="font-size:13px;color:#9FB2C1;margin:0">Ha túl sok hamis kátyút jelez, vedd lejjebb. Ha a valódiakat sem veszi észre, emeld.</p>
-  <div class="dlg-btns">
-    <button id="clear">Minden kátyú törlése</button>
-    <button class="primary" id="close">Kész</button>
-  </div>
+  <p class="muted" style="margin:8px 0 0;font-size:13px">Ha túl sok hamis kátyút jelez, vedd lejjebb. Ha a valódiakat sem veszi észre, emeld.</p>
+  <label style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;font-size:15px">Automatikus észlelés <input type="checkbox" id="auto" style="width:22px;height:22px;accent-color:var(--accent)"></label>
+  <div class="row"><button class="secondary" id="forget-places">Mentett helyek törlése</button></div>
+  <div class="row"><button class="secondary" id="clear">Minden kátyú törlése</button></div>
+  <div class="row"><button class="primary" id="settings-close">Kész</button></div>
 </dialog>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
