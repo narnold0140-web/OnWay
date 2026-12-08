@@ -26,7 +26,7 @@ let ttKey = load(K.ttKey, '') || DEFAULT_TT_KEY;
 async function fetchRoutes(from, to) {
   if (ttKey) {
     try { return await trafficRoutes(from, to, ttKey); }
-    catch (err) { toast(err.message === 'key' ? 'A TomTom kulcs nem működik, forgalom nélkül tervezek.' : 'A forgalmi adat most nem elérhető, forgalom nélkül tervezek.'); }
+    catch (err) { toast(String(err.message).startsWith('key') ? 'A TomTom kulcs nem működik, forgalom nélkül tervezek.' : 'A forgalmi adat most nem elérhető, forgalom nélkül tervezek.'); }
   }
   return osrmRoutes(from, to);
 }
@@ -479,6 +479,32 @@ $('tt-key').addEventListener('change', (e) => {
   ttKey = e.target.value.trim() || DEFAULT_TT_KEY;
   if (map.isStyleLoaded()) addTrafficLayer();
   toast('Forgalmi kulcs frissítve.');
+});
+// Checks each outside service and shows what works, so problems can be reported in words.
+$('diag').addEventListener('click', async () => {
+  const out = $('diag-out');
+  out.hidden = false;
+  const lines = [`Verzió: ${document.querySelector('script[src="app.js"]') ? 'v7' : '?'}`];
+  const show = () => { out.textContent = lines.join('\n'); };
+  const check = async (name, fn) => {
+    lines.push(`${name}: ellenőrzöm…`); show();
+    try { lines[lines.length - 1] = `${name}: ${await fn()}`; } catch (e) { lines[lines.length - 1] = `${name}: HIBA (${String(e.message || e).slice(0, 80)})`; }
+    show();
+  };
+  await check('Helyadat', async () => { const p = await getPos(10000); return `rendben (${p.lat.toFixed(4)}, ${p.lng.toFixed(4)})`; });
+  const here = pos || SZEGED;
+  const there = { lat: here.lat + 0.01, lng: here.lng + 0.01 };
+  await check('Kereső', async () => `rendben (${(await search('Szeged', here)).length} találat)`);
+  await check('Útvonal (ingyenes)', async () => `rendben (${(await osrmRoutes(here, there)).length} út)`);
+  await check('TomTom útvonal + forgalom', async () => {
+    const r = await trafficRoutes(here, there, ttKey);
+    return `rendben (${r.length} út, dugó ${Math.round(r[0].delay / 60)} perc)`;
+  });
+  await check('TomTom dugótérkép', async () => {
+    const res = await fetch(trafficTiles(ttKey).replace('{z}', '12').replace('{x}', '2276').replace('{y}', '1465'));
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return 'rendben';
+  });
 });
 $('auto').addEventListener('change', (e) => { autoDetect = e.target.checked; save(K.auto, autoDetect); });
 $('open-settings').addEventListener('click', () => $('dlg-settings').showModal());

@@ -72,8 +72,10 @@ export async function trafficRoutes(from, to, key) {
     routeRepresentation: 'polyline', computeTravelTimeFor: 'all', travelMode: 'car',
   });
   const res = await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${from.lat},${from.lng}:${to.lat},${to.lng}/json?${params}`);
-  if (res.status === 403 || res.status === 401) throw new Error('key');
-  if (!res.ok) throw new Error(`tomtom ${res.status}`);
+  if (!res.ok) {
+    const body = (await res.text().catch(() => '')).slice(0, 120);
+    throw new Error(`${res.status === 403 || res.status === 401 ? 'key' : 'tomtom'} HTTP ${res.status} ${body}`);
+  }
   const data = await res.json();
   if (!data.routes?.length) throw new Error('no route');
   return data.routes.map((r) => ({
