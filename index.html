@@ -112,6 +112,7 @@ dialog .row>*{flex:1}
 input[type=range]{accent-color:var(--accent);width:100%}
 .puck{width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px var(--good)}
 .puck::after{content:"";position:absolute;inset:-14px;border-radius:50%;background:rgba(95,211,154,.25);animation:pulse 2s ease-out infinite}
+.via-pin{width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;box-shadow:0 0 0 3px var(--bg),0 4px 12px rgba(0,0,0,.4)}
 .pin{width:22px;height:22px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--ink);box-shadow:0 0 0 3px var(--bg)}
 .maplibregl-popup-content{background:var(--sheet);color:var(--ink);border-radius:14px;font:14px Rubik,system-ui,sans-serif;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .maplibregl-popup-tip{border-top-color:var(--sheet)!important;border-bottom-color:var(--sheet)!important}
@@ -281,6 +282,7 @@ input[type=range]{accent-color:var(--accent);width:100%}
   <div class="row"><button class="secondary ring" data-along="fuel">Benzinkút</button><button class="secondary ring" data-along="parking">Parkoló</button></div>
   <div class="row"><button class="secondary ring" data-along="ev">Elektromos töltő</button></div>
   <div class="list" id="along-list" style="margin-top:12px;max-height:40vh;overflow-y:auto"></div>
+  <div class="row"><button class="secondary ring" id="via-clear" hidden></button></div>
   <div class="row"><button class="secondary" id="along-close">Bezárás</button></div>
 </dialog>
 

@@ -156,6 +156,13 @@ map.on('click', 'incident', (e) => {
 });
 const puck = new maplibregl.Marker({ element: el('div', { className: 'puck' }) });
 const destPin = new maplibregl.Marker({ element: el('div', { className: 'pin' }), anchor: 'bottom' });
+const viaEl = el('div', { className: 'via-pin' });
+viaEl.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v14M3 20h12M14 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-3-3M7 8h4"/></svg>';
+const viaPin = new maplibregl.Marker({ element: viaEl });
+function setVia(v) {
+  nav.via = v;
+  if (v) viaPin.setLngLat([v.lng, v.lat]).addTo(map); else viaPin.remove();
+}
 
 // ---------- location
 let centred = false;
@@ -472,7 +479,7 @@ function navFix(gpsStep) {
 
   showSpeedLimit(along);
   showLanes(along);
-  if (nav.via && metres(pos, nav.via) < 50) { toast(`Megérkeztél: ${nav.via.name}. Folytatjuk az úti célhoz.`); nav.via = null; reroute(true); }
+  if (nav.via && metres(pos, nav.via) < 60) { toast(`Megérkeztél: ${nav.via.name}. Folytatjuk az úti célhoz.`); setVia(null); reroute(true); }
   if (ttKey && Date.now() - nav.lastIncidents > 300000) {
     nav.lastIncidents = Date.now();
     loadIncidents([nav.route.coords.slice(pointIndex(along))]).then(() => nav && rescoreNav());
@@ -480,8 +487,9 @@ function navFix(gpsStep) {
 
   const ahead = nav.hits.filter((h) => h.along > along && h.along - along <= 2000);
   const incAhead = (nav.incHits || []).filter((h) => h.along > along - 20 && h.along - along <= 2000);
-  $('ahead-dot').style.background = incAhead.length ? 'var(--bad)' : ahead.length ? 'var(--mid)' : 'var(--good)';
-  $('ahead-text').textContent = incAhead.length ? `Előttünk: ${incAhead[0].inc.name.toLowerCase()}, ${formatDist(Math.max(0, incAhead[0].along - along))}` : ahead.length ? `Előttünk 2 km-en ${ahead.length} kátyú` : 'Előttünk 2 km-en nincs ismert kátyú';
+  $('ahead-dot').style.background = nav.via ? 'var(--accent)' : incAhead.length ? 'var(--bad)' : ahead.length ? 'var(--mid)' : 'var(--good)';
+  const viaAlong = nav.via ? project(nav.route.coords, nav.cum, nav.via).along : null;
+  $('ahead-text').textContent = nav.via && viaAlong > along ? `Megálló: ${nav.via.name}, ${formatDist(viaAlong - along)}` : incAhead.length ? `Előttünk: ${incAhead[0].inc.name.toLowerCase()}, ${formatDist(Math.max(0, incAhead[0].along - along))}` : ahead.length ? `Előttünk 2 km-en ${ahead.length} kátyú` : 'Előttünk 2 km-en nincs ismert kátyú';
   const inc = incAhead.find((h) => h.along - along <= 1000 && !nav.dismissed.has(h.inc.id));
   if (inc) return showIncidentAlert(inc.inc, Math.max(0, inc.along - along));
   const soon = ahead.filter((h) => h.along - along <= 250 && !nav.dismissed.has(h.id)).sort((a, b) => a.along - b.along)[0];
@@ -554,6 +562,7 @@ async function trafficCheck(along) {
     }
   } catch { /* keep the current route */ }
 }
+// Returns true when a new route is in place.
 async function reroute(quiet = false) {
   nav.lastReroute = Date.now();
   if (!quiet) toast('Letértél az útról, új útvonalat tervezek.');
@@ -565,7 +574,9 @@ async function reroute(quiet = false) {
     setRoute(scored[pick.i]);
     setRoutesOnMap({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: nav.route.coords }, properties: { color: qualityColor(nav.score), sel: 1 } }] });
     nav.offCount = 0;
-  } catch { toast('Nem sikerült új útvonalat tervezni, újrapróbálom.'); }
+    if (pos) navFix(0); // update the screen now, even if the GPS sends no new fix while standing
+    return true;
+  } catch { toast('Nem sikerült új útvonalat tervezni, újrapróbálom.'); return false; }
 }
 function onMotion(e) {
   const a = e.accelerationIncludingGravity;
@@ -580,7 +591,13 @@ function onMotion(e) {
   toast(potholes.length > before ? (hit.severity === 'high' ? 'Mély kátyút rögzítettem.' : 'Kátyút rögzítettem.') : 'Ismert kátyú, megerősítve.');
 }
 map.on('dragstart', () => { if (nav) following = false; });
-$('nav-along').addEventListener('click', () => { $('along-list').replaceChildren(); $('dlg-along').showModal(); });
+$('nav-along').addEventListener('click', () => {
+  $('along-list').replaceChildren();
+  $('via-clear').hidden = !nav?.via;
+  if (nav?.via) $('via-clear').textContent = `Megálló törlése: ${nav.via.name}`;
+  $('dlg-along').showModal();
+});
+$('via-clear').addEventListener('click', async () => { $('dlg-along').close(); setVia(null); if (await reroute(true)) toast('Megálló törölve.'); });
 $('along-close').addEventListener('click', () => $('dlg-along').close());
 document.querySelectorAll('[data-along]').forEach((b) => b.addEventListener('click', async () => {
   if (!nav?.route) return;
@@ -591,7 +608,13 @@ document.querySelectorAll('[data-along]').forEach((b) => b.addEventListener('cli
     const list = await alongRoute(ahead.length > 1 ? ahead : nav.route.coords, type, ttKey);
     $('along-list').replaceChildren(...(list.length ? list.map((r) => {
       const row = el('button', { className: 'item' }, el('span', { style: 'flex:1' }, el('b', { textContent: r.name }), el('small', { textContent: `${r.detour != null ? `+${Math.max(1, Math.round(r.detour / 60))} perc kerülő` : `kb. ${formatDist(r.dist || 0)}-re az útvonaltól`}${r.sub ? `, ${r.sub}` : ''}` })));
-      row.addEventListener('click', () => { nav.via = r; $('dlg-along').close(); toast(`Útvonal ezen át: ${r.name}`); reroute(true); });
+      row.addEventListener('click', async () => {
+        $('dlg-along').close();
+        const before = nav.route.duration * (1 - (nav.lastAlong ?? 0) / nav.total);
+        setVia(r);
+        if (await reroute(true)) toast(`Megálló hozzáadva: ${r.name}, +${Math.max(0, Math.round((nav.route.duration - before) / 60))} perc`);
+        else setVia(null);
+      });
       return row;
     }) : [el('p', { className: 'muted', style: 'margin:0', textContent: `Nem találtam ${PLACE_TYPES[type].name.toLowerCase()}t az útvonal közelében.` })]));
   } catch (err) {
@@ -611,7 +634,7 @@ function endNav(arrived) {
   window.removeEventListener('devicemotion', onMotion);
   wakeLock?.release?.(); wakeLock = null;
   map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
-  setRoutesOnMap(empty); destPin.remove(); setJams(null); showIncidents([]);
+  setRoutesOnMap(empty); destPin.remove(); viaPin.remove(); setJams(null); showIncidents([]);
   $('n-speed').style.color = '';
 
   $('sum-title').textContent = arrived ? 'Megérkeztél' : n.option ? 'Út vége' : 'Kátyúgyűjtés vége';
