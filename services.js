@@ -57,19 +57,13 @@ async function tomtomSearch(q, near, signal, key) {
   });
 }
 
-// Suggestions as you type: TomTom (with a key), then Photon, then Nominatim.
+// Suggestions as you type: TomTom and Photon at once (first useful answer wins), Nominatim if both fail.
 export async function search(q, near, signal, key) {
+  const nonEmpty = (p) => p.then((l) => (l.length ? l : Promise.reject(new Error('nincs találat'))));
   let first = null;
-  if (key) {
-    try {
-      const list = await tomtomSearch(q, near, signal, key);
-      if (list.length) return list;
-    } catch (err) { if (signal?.aborted) throw err; }
-  }
   try {
-    const list = await photon(q, near, signal);
-    if (list.length) return list;
-  } catch (err) { if (signal?.aborted) throw err; first = err; }
+    return await Promise.any([...(key ? [nonEmpty(tomtomSearch(q, near, signal, key))] : []), nonEmpty(photon(q, near, signal))]);
+  } catch (err) { if (signal?.aborted) throw new DOMException('aborted', 'AbortError'); first = err.errors?.[err.errors.length - 1] || err; }
   try { return await nominatim(q, near, signal); }
   catch (err) { if (signal?.aborted) throw err; throw new Error(`Photon: ${first?.message || 'nincs találat'}; Nominatim: ${err.message}`); }
 }

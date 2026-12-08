@@ -166,6 +166,7 @@ function renderHome() {
 }
 
 let searchTimer, searchAbort;
+const searchCache = new Map();
 const resultRow = (r, extra = '') => {
   const b = el('button', { className: 'item' }, el('span', { style: 'flex:1' }, el('b', { textContent: r.name }), el('small', { textContent: extra || r.sub })));
   b.addEventListener('click', () => { addRecent(r); openRoutes(r); });
@@ -185,17 +186,23 @@ function onSearchInput(e) {
   if (q.length < 2) { $('results').replaceChildren(); $('places').hidden = false; return; }
   $('places').hidden = true;
   const mine = localMatches(q).map((p) => resultRow(p, `${p.tag}, ${p.name}`));
-  $('results').replaceChildren(...mine, el('p', { className: 'muted', style: 'margin:0;padding:8px 0', textContent: 'Keresés…' }));
+  const render = (list) => $('results').replaceChildren(...mine, ...(list.length ? list.filter((r) => !localMatches(q).some((p) => metres(p, r) < 50)).map((r) => resultRow(r)) : mine.length ? [] : [el('p', { className: 'muted', style: 'margin:0', textContent: 'Nincs találat. Próbáld utcanévvel és várossal.' })]));
+  const key = fold(q);
+  if (searchCache.has(key)) { render(searchCache.get(key)); return; }
+  if (!$('results').querySelector('.item') || mine.length) {
+    $('results').replaceChildren(...mine, el('p', { className: 'muted', style: 'margin:0;padding:8px 0', textContent: 'Keresés…' }));
+  }
   searchTimer = setTimeout(async () => {
     searchAbort = new AbortController();
     try {
       const list = await search(q, pos || SZEGED, searchAbort.signal, ttKey);
+      searchCache.set(key, list);
       $('places').hidden = true;
-      $('results').replaceChildren(...mine, ...(list.length ? list.filter((r) => !localMatches(q).some((p) => metres(p, r) < 50)).map((r) => resultRow(r)) : mine.length ? [] : [el('p', { className: 'muted', style: 'margin:0', textContent: 'Nincs találat. Próbáld utcanévvel és várossal.' })]));
+      render(list);
     } catch (err) {
       if (!searchAbort.signal.aborted) $('results').replaceChildren(...mine, el('p', { className: 'muted', style: 'margin:0', textContent: `A keresés most nem elérhető. Próbáld újra. (${String(err.message).slice(0, 120)})` }));
     }
-  }, 250);
+  }, 150);
 }
 $('q').addEventListener('input', onSearchInput);
 function addRecent(r) {
