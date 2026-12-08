@@ -1,3 +1,4 @@
+import { metres } from './detect.js';
 // Free public services. shortcut: OSRM's demo server and Photon are fair-use only; move to own/keyed servers before a public launch.
 const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
 const PHOTON = 'https://photon.komoot.io/api/';
@@ -170,33 +171,38 @@ async function nearby(p, type, key, radius) {
 }
 
 // Petrol stations, parking or chargers along the route ahead. points: [[lng, lat], ...] starting at the car.
+// TomTom's along-route search returns only its top picks, so nearby searches every few km fill the gaps.
 export async function alongRoute(points, type, key) {
   const step = Math.max(1, Math.ceil(points.length / 400));
   const route = { points: points.filter((_, i) => i % step === 0 || i === points.length - 1).map(([lon, lat]) => ({ lat, lon })) };
-  let firstErr = null;
-  try {
-    const params = new URLSearchParams({ key, maxDetourTime: '600', limit: '10', categorySet: PLACE_TYPES[type].cat, language: 'hu-HU', spreadingMode: 'auto' });
+  const along = (async () => {
+    const params = new URLSearchParams({ key, maxDetourTime: '600', limit: '20', categorySet: PLACE_TYPES[type].cat, language: 'hu-HU' });
     const res = await timedFetch(`${TT}/search/2/searchAlongRoute/${encodeURIComponent(PLACE_TYPES[type].q)}.json?${params}`, null, 8000, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route }),
     });
     if (!res.ok) throw await ttError(res);
     const data = await res.json();
-    const list = (data.results || []).map((r) => ({
+    return (data.results || []).map((r) => ({
       name: String(r.poi?.name || PLACE_TYPES[type].name), sub: String(r.address?.freeformAddress || ''),
-      lat: r.position.lat, lng: r.position.lon, detour: r.detourTime || 0,
+      lat: r.position.lat, lng: r.position.lon, detour: r.detourTime ?? null,
     }));
-    if (list.length) return list;
-  } catch (err) { firstErr = err; }
-  // Fallback with plain GET requests: around a few points of the road ahead, nearest first.
-  const picks = [0, 0.15, 0.4, 0.75].map((f) => route.points[Math.min(route.points.length - 1, Math.floor(f * (route.points.length - 1)))]);
-  const found = await Promise.allSettled(picks.map((p) => nearby(p, type, key, 3000)));
-  const seen = new Set();
-  const list = found.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])).filter((r) => {
-    const k = `${r.lat.toFixed(4)},${r.lng.toFixed(4)}`;
-    if (seen.has(k)) return false;
-    seen.add(k); return true;
-  });
-  if (!list.length && found.every((r) => r.status === 'rejected')) throw firstErr || found[0].reason;
-  return list.slice(0, 10);
+  })();
+  // sample points about every 4 km, at most 12 of them
+  const samples = [route.points[0]];
+  let acc = 0;
+  for (let i = 1; i < route.points.length && samples.length < 12; i++) {
+    const a = route.points[i - 1], b = route.points[i];
+    acc += metres({ lat: a.lat, lng: a.lon }, { lat: b.lat, lng: b.lon });
+    if (acc >= 4000) { samples.push(b); acc = 0; }
+  }
+  const found = await Promise.allSettled([along, ...samples.map((p) => nearby(p, type, key, 2500))]);
+  const all = found.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+  if (!all.length && found.every((r) => r.status === 'rejected')) throw found[0].reason;
+  // keep one entry per station, preferring the one that knows the detour time
+  const out = [];
+  for (const r of all.sort((x, y) => (x.detour == null) - (y.detour == null))) {
+    if (!out.some((o) => metres(o, r) < 60)) out.push(r);
+  }
+  return out;
 }
 export const trafficTiles = (key) => `https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${encodeURIComponent(key)}&tileSize=256`;

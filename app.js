@@ -6,7 +6,7 @@ const STYLE = 'https://tiles.openfreemap.org/styles/dark';
 const FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const SZEGED = { lat: 46.253, lng: 20.1414 };
 // Bump together with CACHE in sw.js, so the settings show which version is running.
-const APP_VERSION = '18 (megállók)';
+const APP_VERSION = '19 (összes kút az úton)';
 const K = { potholes: 'onway.potholes.v1', sens: 'onway.sensitivity.v1', auto: 'onway.auto.v1', places: 'onway.places.v1', recent: 'onway.recent.v1', ttKey: 'onway.tomtom.v1', prefs: 'onway.prefs.v1' };
 
 const $ = (id) => document.getElementById(id);
@@ -607,9 +607,14 @@ document.querySelectorAll('[data-along]').forEach((b) => b.addEventListener('cli
   $('along-list').replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: 'Keresem az útvonal mentén…' }));
   try {
     const ahead = nav.route.coords.slice(pointIndex(pos ? project(nav.route.coords, nav.cum, pos).along : 0));
-    const list = await alongRoute(ahead.length > 1 ? ahead : nav.route.coords, type, ttKey);
+    const found = await alongRoute(ahead.length > 1 ? ahead : nav.route.coords, type, ttKey);
+    // in driving order: how far ahead on the route, and how far off it
+    const here = pos ? project(nav.route.coords, nav.cum, pos).along : 0;
+    const list = found.map((r) => { const p = project(nav.route.coords, nav.cum, r); return { ...r, ahead: p.along - here, off: p.off }; })
+      .filter((r) => r.ahead > -100 && r.off < 3000).sort((a, b) => a.ahead - b.ahead);
     $('along-list').replaceChildren(...(list.length ? list.map((r) => {
-      const row = el('button', { className: 'item' }, el('span', { style: 'flex:1' }, el('b', { textContent: r.name }), el('small', { textContent: `${r.detour != null ? `+${Math.max(1, Math.round(r.detour / 60))} perc kerülő` : `kb. ${formatDist(r.dist || 0)}-re az útvonaltól`}${r.sub ? `, ${r.sub}` : ''}` })));
+      const how = r.detour != null ? `+${Math.max(1, Math.round(r.detour / 60))} perc kerülő` : r.off < 80 ? 'az útvonal mellett' : `${formatDist(r.off)}-re az úttól`;
+      const row = el('button', { className: 'item' }, el('span', { style: 'flex:1' }, el('b', { textContent: r.name }), el('small', { textContent: `${formatDist(Math.max(0, r.ahead))} múlva, ${how}${r.sub ? `, ${r.sub}` : ''}` })));
       row.addEventListener('click', async () => {
         $('dlg-along').close();
         const before = nav.route.duration * (1 - (nav.lastAlong ?? 0) / nav.total);
