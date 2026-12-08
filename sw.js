@@ -1,5 +1,5 @@
 // Caches the app shell so OnWay opens without a network; map tiles always come from the network.
-const CACHE = 'onway-v21';
+const CACHE = 'onway-v22';
 const SHELL = ['./', 'index.html', 'app.js', 'detect.js', 'nav.js', 'services.js', 'manifest.webmanifest', 'icon-v2-192.png', 'icon-v2-512.png', 'apple-touch-icon-v2.png'];
 
 self.addEventListener('install', (e) => {

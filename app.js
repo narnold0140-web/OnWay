@@ -7,7 +7,7 @@ const DAY_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const SZEGED = { lat: 46.253, lng: 20.1414 };
 // Bump together with CACHE in sw.js, so the settings show which version is running.
-const APP_VERSION = '21 (új helyzetjelölő)';
+const APP_VERSION = '22 (összecsukható gombok)';
 const K = { potholes: 'onway.potholes.v1', sens: 'onway.sensitivity.v1', auto: 'onway.auto.v1', places: 'onway.places.v1', recent: 'onway.recent.v1', ttKey: 'onway.tomtom.v1', prefs: 'onway.prefs.v1' };
 
 const $ = (id) => document.getElementById(id);
@@ -633,6 +633,24 @@ function onMotion(e) {
   toast(potholes.length > before ? (hit.severity === 'high' ? 'Mély kátyút rögzítettem.' : 'Kátyút rögzítettem.') : 'Ismert kátyú, megerősítve.');
 }
 map.on('dragstart', () => { if (nav) following = false; });
+// Foldable tools and a smaller bottom panel, both remembered.
+const ui = { sideFolded: false, sheetCompact: false, ...load('onway.ui.v1', {}) };
+function applyUi() {
+  $('side').classList.toggle('folded', ui.sideFolded);
+  $('side-toggle').setAttribute('aria-expanded', String(!ui.sideFolded));
+  $('side-toggle').setAttribute('aria-label', ui.sideFolded ? 'Eszközök megjelenítése' : 'Eszközök elrejtése');
+  $('nav-sheet').classList.toggle('compact', ui.sheetCompact);
+  $('sheet-grab').setAttribute('aria-expanded', String(!ui.sheetCompact));
+  $('sheet-grab').setAttribute('aria-label', ui.sheetCompact ? 'Részletek megjelenítése' : 'Részletek elrejtése');
+}
+$('side-toggle').addEventListener('click', () => { ui.sideFolded = !ui.sideFolded; save('onway.ui.v1', ui); applyUi(); });
+$('sheet-grab').addEventListener('click', () => { ui.sheetCompact = !ui.sheetCompact; save('onway.ui.v1', ui); applyUi(); });
+// let the floating buttons and the camera follow the panel's real height
+new ResizeObserver(() => {
+  const h = $('nav-sheet').offsetHeight;
+  if (h) document.documentElement.style.setProperty('--sheet-h', `${h}px`);
+}).observe($('nav-sheet'));
+applyUi();
 // Map padding between the top card and the bottom sheet; `lift` moves the centre that share of the free area down.
 function navPadding(lift = 0) {
   const top = ($('v-nav').querySelector('.man')?.getBoundingClientRect().bottom || 120) + 12;

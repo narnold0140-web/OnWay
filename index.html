@@ -72,7 +72,7 @@ h1,h2{margin:0;text-wrap:balance}
 .lanes{display:flex;gap:4px;margin-top:6px}
 .lane{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;background:rgba(255,255,255,.06);color:var(--muted)}
 .lane.on{background:var(--accent);color:var(--on-accent)}
-.limit{position:absolute;left:16px;bottom:calc(var(--bottom) + 196px);display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:#fff;color:#111;box-shadow:inset 0 0 0 5px #E5302A,0 6px 16px rgba(0,0,0,.4);font-size:18px;font-weight:700;letter-spacing:-.03em}
+.limit{position:absolute;left:16px;bottom:calc(var(--sheet-h, 170px) + 12px);transition:bottom .25s var(--ease);display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:#fff;color:#111;box-shadow:inset 0 0 0 5px #E5302A,0 6px 16px rgba(0,0,0,.4);font-size:18px;font-weight:700;letter-spacing:-.03em}
 .set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;font-size:15px}
 .set-row input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}
 .set-row select{height:40px;border-radius:10px;border:none;background:var(--surface);color:var(--ink);padding:0 10px;font:inherit;font-size:15px}
@@ -87,7 +87,17 @@ h1,h2{margin:0;text-wrap:balance}
 .alert .btns{display:flex;gap:8px}
 .alert .btns button{flex:1;height:44px;border-radius:12px;background:var(--line);font-weight:600}
 .alert .btns button+button{background:transparent;box-shadow:inset 0 0 0 1px var(--line);font-weight:500}
-.side{position:absolute;right:14px;bottom:calc(var(--bottom) + 196px);display:flex;flex-direction:column;gap:8px}
+.side{position:absolute;right:14px;bottom:calc(var(--sheet-h, 170px) + 12px);display:flex;flex-direction:column;gap:8px;transition:bottom .25s var(--ease)}
+.side-tools{display:flex;flex-direction:column;gap:8px;transform-origin:bottom;transition:opacity .2s,transform .25s var(--ease)}
+.side.folded .side-tools{opacity:0;transform:translateY(12px) scale(.9);pointer-events:none;height:0;overflow:hidden}
+.side.folded #side-toggle svg{transform:rotate(180deg)}
+.nav-sheet{padding:6px 16px calc(var(--bottom) + 8px);gap:10px}
+.nav-sheet .stats{gap:6px}
+.nav-sheet .stat{padding:7px 10px}
+.nav-sheet .stat b{font-size:16px}
+.nav-sheet.compact .stats{display:none}
+.grab{align-self:center;width:64px;height:20px;display:grid;place-items:center;margin-bottom:-4px}
+.grab span{width:36px;height:4px;border-radius:2px;background:#2A3E51}
 .side .icon-btn{width:44px;height:44px;border-radius:14px}
 .side .icon-btn[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
 #view-north[aria-pressed=true] path{fill:currentColor;stroke:currentColor}
@@ -239,20 +249,24 @@ input[type=range]{accent-color:var(--accent);width:100%}
     <div class="btns"><button id="alert-yes">Még ott van</button><button id="alert-no">Már nincs</button></div>
   </div>
   <span class="limit" id="n-limit" hidden aria-label="Sebességkorlát"></span>
-  <div class="side">
+  <div class="side" id="side">
+    <div class="side-tools" id="side-tools">
     <button class="icon-btn float" id="nav-report" aria-label="Kátyú jelzése" style="color:var(--accent)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     <button class="icon-btn float" id="nav-along" aria-label="Benzinkút, parkoló, töltő az útvonal mentén" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v14M3 20h12M14 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-3-3M7 8h4"/></svg></button>
     <button class="icon-btn float" id="view-3d" style="font-weight:700;font-size:15px">3D</button>
     <button class="icon-btn float" id="view-north" aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linejoin="round" aria-hidden="true" style="transition:transform .3s"><path d="M12 3l4 9h-8z" fill="#FF5F57" stroke="#FF5F57"/><path d="M12 21l-4-9h8z" fill="none" stroke="currentColor"/></svg></button>
     <button class="icon-btn float" id="view-overview" aria-pressed="false" aria-label="A teljes hátralévő út"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 0 0 0-6H10a3 3 0 0 1 0-6h6"/></svg></button>
+    </div>
+    <button class="icon-btn float" id="side-toggle" aria-expanded="true" aria-controls="side-tools" aria-label="Eszközök elrejtése"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transition:transform .25s"><path d="M6 9l6 6 6-6"/></svg></button>
     <button class="icon-btn float" id="recenter" aria-label="Követés a térképen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
   </div>
-  <div class="sheet">
+  <div class="sheet nav-sheet" id="nav-sheet">
+    <button class="grab" id="sheet-grab" aria-expanded="true" aria-label="Részletek elrejtése"><span></span></button>
     <div class="rrow">
-      <div><b id="eta-time" style="font-size:26px;font-weight:700;display:block">–</b><span class="muted" id="eta-sub" style="font-size:13px">–</span></div>
-      <button class="ring" id="end-nav" style="height:44px;padding:0 18px;border-radius:12px;background:var(--surface);font-weight:600">Befejezés</button>
+      <div><b id="eta-time" style="font-size:24px;font-weight:700;display:block;line-height:1.15">–</b><span class="muted" id="eta-sub" style="font-size:13px">–</span></div>
+      <button class="ring" id="end-nav" style="height:42px;padding:0 16px;border-radius:12px;background:var(--surface);font-weight:600">Befejezés</button>
     </div>
-    <div class="stats">
+    <div class="stats" id="nav-stats">
       <div class="stat"><span>Sebesség</span><b id="n-speed">–</b></div>
       <div class="stat"><span>Új kátyú</span><b id="n-new">0</b></div>
       <div class="stat"><span>Auto-észlelés</span><b id="n-auto">Be</b></div>
