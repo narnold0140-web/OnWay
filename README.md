@@ -19,7 +19,7 @@ Navigáció, ami az útminőséget is figyelembe veszi. Webes app (PWA): vezeté
 - Út végén összegzi, mennyi idő volt a kerülő, és hány kátyút kerültél el.
 - A beállításokban állítható az érzékenység, ki- és bekapcsolható az automatikus észlelés, törölhetők az adatok, és a kapcsolatok is ellenőrizhetők.
 
-A kátyúk egyelőre csak a saját telefonodon tárolódnak. Ha a TomTom nem érhető el, az app az ingyenes OSRM útvonaltervezőre és a Photon vagy Nominatim keresőre vált, de ezek tesztelésre valók.
+A kátyúk közös térképen vannak (Supabase): amit valaki jelez vagy az app észlel, az mindenkinek megjelenik, a „Még ott van / Már nincs” válaszok pedig közösen döntik el, marad-e. Internet nélkül a jelzések a telefonon várnak, és később mennek el. Az adatbázis felépítése: `supabase/schema.sql`. Ha a TomTom nem érhető el, az app az ingyenes OSRM útvonaltervezőre és a Photon vagy Nominatim keresőre vált, de ezek tesztelésre valók.
 
 ## Közzététel GitHub Pages-en
 
@@ -42,5 +42,4 @@ A TomTom-kulcs benne van a kódban, ezért bárki használhatja a napi ingyenes 
 
 ## Következő lépések
 
-- Közös kátyútérkép (Supabase), hogy mindenki lássa a többiek jelzéseit
 - Hangos navigáció

@@ -1,14 +1,14 @@
 import { createDetector, metres, addHit } from './detect.js';
 import { cumulative, project, scoreRoute, labelRoutes, instruction, formatDist, formatDur, qualityColor, qualityWord, createOdometer, isDaylight, navZoom } from './nav.js';
-import { search, routes as osrmRoutes, trafficRoutes, trafficTiles, incidents as fetchIncidents, alongRoute, PLACE_TYPES } from './services.js';
+import { search, routes as osrmRoutes, trafficRoutes, trafficTiles, incidents as fetchIncidents, alongRoute, PLACE_TYPES, sharedPotholes, reportShared, voteShared } from './services.js';
 
 const STYLE = 'https://tiles.openfreemap.org/styles/dark';
 const DAY_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const SZEGED = { lat: 46.253, lng: 20.1414 };
 // Bump together with CACHE in sw.js, so the settings show which version is running.
-const APP_VERSION = '24 (helyzetjelölő javítva)';
-const K = { potholes: 'onway.potholes.v1', sens: 'onway.sensitivity.v1', auto: 'onway.auto.v1', places: 'onway.places.v1', recent: 'onway.recent.v1', ttKey: 'onway.tomtom.v1', prefs: 'onway.prefs.v1' };
+const APP_VERSION = '25 (közös kátyútérkép)';
+const K = { potholes: 'onway.potholes.v1', sens: 'onway.sensitivity.v1', auto: 'onway.auto.v1', places: 'onway.places.v1', recent: 'onway.recent.v1', ttKey: 'onway.tomtom.v1', prefs: 'onway.prefs.v1', queue: 'onway.queue.v1' };
 
 const $ = (id) => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -149,15 +149,75 @@ map.on('style.load', () => {
 function setRoutesOnMap(fc) { routeData = fc; map.getSource('routes')?.setData(fc); }
 function savePotholes() { save(K.potholes, potholes); map.getSource('potholes')?.setData(potholeData()); if (nav) rescoreNav(); }
 
+// ---------- shared map sync: reports and votes wait in a queue until the network is there
+let queue = load(K.queue, []);
+let flushing = false;
+function enqueue(op) { queue.push(op); save(K.queue, queue); flushQueue(); }
+async function flushQueue() {
+  if (flushing || !queue.length) return;
+  flushing = true;
+  try {
+    while (queue.length) {
+      const op = queue[0];
+      if (op.type === 'report') {
+        const row = await reportShared(op);
+        if (row) {
+          // the server's row replaces the local one; a report that merged into a known pothole updates it
+          potholes = potholes.filter((p) => p.id !== op.localId && p.id !== row.id);
+          potholes.push(row);
+          savePotholes();
+        }
+      } else if (op.type === 'vote') {
+        await voteShared(op.id, op.still);
+      }
+      queue.shift();
+      save(K.queue, queue);
+    }
+  } catch { /* offline or server busy: try again later */ }
+  flushing = false;
+}
+setInterval(flushQueue, 60000);
+window.addEventListener('online', flushQueue);
+
+// Potholes others reported, around `box` [minLng, minLat, maxLng, maxLat]; local unsent ones stay.
+async function loadShared(box) {
+  try {
+    const shared = await sharedPotholes(box);
+    const inBox = (p) => p.lng >= box[0] && p.lng <= box[2] && p.lat >= box[1] && p.lat <= box[3];
+    potholes = [...potholes.filter((p) => !p.shared || !inBox(p)), ...shared];
+    savePotholes();
+  } catch { /* keep what we have */ }
+}
+const aroundBox = (p) => [p.lng - 0.6, p.lat - 0.4, p.lng + 0.6, p.lat + 0.4];
+function addPothole(hit) {
+  const before = potholes.length;
+  potholes = addHit(potholes, hit);
+  savePotholes();
+  enqueue({ type: 'report', localId: hit.id, lat: hit.lat, lng: hit.lng, severity: hit.severity, source: hit.source });
+  return potholes.length > before;
+}
+function confirmPothole(p) {
+  p.count += 1; p.t = Date.now(); savePotholes();
+  enqueue(p.shared ? { type: 'vote', id: p.id, still: true } : { type: 'report', localId: p.id, lat: p.lat, lng: p.lng, severity: p.severity, source: 'manual' });
+}
+function removePothole(id) {
+  const p = potholes.find((x) => x.id === id);
+  potholes = potholes.filter((x) => x.id !== id);
+  savePotholes();
+  if (p?.shared) enqueue({ type: 'vote', id, still: false });
+  else { queue = queue.filter((op) => op.localId !== id); save(K.queue, queue); }
+}
+setInterval(() => { if (pos) loadShared(aroundBox(pos)); }, 10 * 60 * 1000);
+
 map.on('click', 'pothole', (e) => {
   const id = e.features[0].properties.id;
   const p = potholes.find((x) => x.id === id);
   if (!p) return;
-  const del = el('button', { textContent: 'Törlés' });
+  const del = el('button', { textContent: p.shared ? 'Már nincs itt' : 'Törlés' });
   const box = el('div', {}, el('b', { textContent: p.severity === 'high' ? 'Mély kátyú' : 'Kátyú' }),
     el('div', { className: 'muted', style: 'font-size:13px;margin-top:2px', textContent: `${p.count}× jelezve, utoljára ${new Date(p.t).toLocaleString('hu-HU', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` }), del);
   const popup = new maplibregl.Popup({ closeButton: false, offset: 12 }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
-  del.addEventListener('click', () => { potholes = potholes.filter((x) => x.id !== id); savePotholes(); popup.remove(); toast('Kátyú törölve.'); });
+  del.addEventListener('click', () => { removePothole(id); popup.remove(); toast(p.shared ? 'Jeleztem, hogy már nincs ott.' : 'Kátyú törölve.'); });
 });
 
 map.on('click', 'incident', (e) => {
@@ -217,7 +277,7 @@ function onFix(f) {
   lastFix = next;
   pos = next;
   movePuck(pos);
-  if (!centred && !nav && !plan) { map.jumpTo({ center: [pos.lng, pos.lat], zoom: 15 }); centred = true; updateMapStyle(); }
+  if (!centred && !nav && !plan) { map.jumpTo({ center: [pos.lng, pos.lat], zoom: 15 }); centred = true; updateMapStyle(); loadShared(aroundBox(pos)); flushQueue(); }
   while (fixWaiters.length) fixWaiters.shift()(pos);
   const gpsSpeed = f.coords.speed != null && Number.isFinite(f.coords.speed) && f.coords.speed >= 0 ? f.coords.speed : null;
   const moved = odometer.step({ ...next, accuracy: f.coords.accuracy ?? 20, speed: gpsSpeed });
@@ -341,7 +401,7 @@ async function openRoutes(dest) {
   let from;
   try { from = await getPos(); } catch { return routeError('Nem találom a helyed, ezért nem tudok útvonalat tervezni.'); }
   try {
-    const raw = await fetchRoutes(from, dest, { departAt: plan.departAt });
+    const [raw] = await Promise.all([fetchRoutes(from, dest, { departAt: plan.departAt }), loadShared([Math.min(from.lng, dest.lng) - 0.1, Math.min(from.lat, dest.lat) - 0.1, Math.max(from.lng, dest.lng) + 0.1, Math.max(from.lat, dest.lat) + 0.1])]);
     const scored = raw.map((r) => ({ ...r, ...scoreRoute(r.coords, potholes) }));
     plan.options = labelRoutes(scored).map((o) => ({ ...o, route: scored[o.i] }));
     plan.fastest = scored.reduce((a, b) => (b.duration < a.duration ? b : a));
@@ -581,12 +641,12 @@ function showAlert(p, dist) {
 $('alert-yes').addEventListener('click', () => {
   if (nav?.alertKind === 'incident') { nav.dismissed.add(nav.alertId); $('alert').hidden = true; return; }
   const p = potholes.find((x) => x.id === nav?.alertId);
-  if (p) { p.count += 1; p.t = Date.now(); savePotholes(); }
+  if (p) confirmPothole(p);
   nav?.dismissed.add(nav.alertId); $('alert').hidden = true; toast('Megerősítve, köszönöm.');
 });
 $('alert-no').addEventListener('click', () => {
   const id = nav?.alertId;
-  potholes = potholes.filter((x) => x.id !== id); savePotholes();
+  removePothole(id);
   nav?.dismissed.add(id); $('alert').hidden = true; toast('Kivettem a térképről.');
 });
 // Every 2 minutes: if traffic makes another way at least 3 minutes faster, switch to it.
@@ -626,12 +686,10 @@ function onMotion(e) {
   if (!a || !pos) return;
   const hit = detector.push({ ax: a.x, ay: a.y, az: a.z }, performance.now(), speed);
   if (!hit) return;
-  const before = potholes.length;
-  potholes = addHit(potholes, { id: uid(), lat: pos.lat, lng: pos.lng, t: Date.now(), severity: hit.severity, source: 'auto' });
-  savePotholes();
+  const isNew = addPothole({ id: uid(), lat: pos.lat, lng: pos.lng, t: Date.now(), severity: hit.severity, source: 'auto' });
   navigator.vibrate?.(60);
-  if (potholes.length > before && nav) { nav.newCount += 1; $('n-new').textContent = nav.newCount; }
-  toast(potholes.length > before ? (hit.severity === 'high' ? 'Mély kátyút rögzítettem.' : 'Kátyút rögzítettem.') : 'Ismert kátyú, megerősítve.');
+  if (isNew && nav) { nav.newCount += 1; $('n-new').textContent = nav.newCount; }
+  toast(isNew ? (hit.severity === 'high' ? 'Mély kátyút rögzítettem.' : 'Kátyút rögzítettem.') : 'Ismert kátyú, megerősítve.');
 }
 map.on('dragstart', () => { if (nav) following = false; });
 // Foldable tools and a smaller bottom panel, both remembered.
@@ -763,8 +821,7 @@ document.querySelectorAll('[data-sev]').forEach((b) => b.addEventListener('click
   $('dlg-report').close();
   let here;
   try { here = await getPos(8000); } catch { toast('Még nem tudom, hol vagy, ezért nem tudom rögzíteni.'); return; }
-  potholes = addHit(potholes, { id: uid(), lat: here.lat, lng: here.lng, t: Date.now(), severity: b.dataset.sev, source: 'manual' });
-  savePotholes();
+  addPothole({ id: uid(), lat: here.lat, lng: here.lng, t: Date.now(), severity: b.dataset.sev, source: 'manual' });
   if (nav) { nav.newCount += 1; $('n-new').textContent = nav.newCount; }
   toast('Köszönöm, rögzítettem a kátyút.');
 }));
@@ -807,6 +864,7 @@ $('diag').addEventListener('click', async () => {
     const r = await trafficRoutes(here, there, ttKey);
     return `rendben (${r.length} út, dugó ${Math.round(r[0].delay / 60)} perc)`;
   });
+  await check('Közös kátyútérkép', async () => `rendben (${(await sharedPotholes(aroundBox(here))).length} kátyú a környéken, ${queue.length} küldésre vár)`);
   await check('TomTom benzinkút az útvonalon', async () => `rendben (${(await alongRoute([[here.lng, here.lat], [there.lng, there.lat]], 'fuel', ttKey)).length} találat)`);
   await check('TomTom események', async () => `rendben (${(await fetchIncidents([here.lng - 0.05, here.lat - 0.05, here.lng + 0.05, here.lat + 0.05], ttKey)).length} db a környéken)`);
   await check('TomTom dugótérkép', async () => {
@@ -834,8 +892,9 @@ let confirmClear = false;
 $('clear').addEventListener('click', () => {
   if (!confirmClear) { confirmClear = true; $('clear').textContent = 'Biztos? Koppints újra'; return; }
   potholes = []; savePotholes();
-  confirmClear = false; $('clear').textContent = 'Minden kátyú törlése';
-  $('dlg-settings').close(); toast('Minden kátyú törölve.');
+  confirmClear = false; $('clear').textContent = 'Telefonon tárolt kátyúk törlése';
+  $('dlg-settings').close(); toast('A telefonon tárolt kátyúk törölve. A közös térkép kátyúi újra betöltődnek.');
+  if (pos) loadShared(aroundBox(pos));
 });
 
 $('app-version').textContent = `Verzió: ${APP_VERSION}`;

@@ -206,3 +206,25 @@ export async function alongRoute(points, type, key) {
   return out;
 }
 export const trafficTiles = (key) => `https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${encodeURIComponent(key)}&tileSize=256`;
+
+// ---------- shared pothole map (Supabase)
+// The anon key is public by design: the database only allows reading and the two report/vote functions.
+const SB_URL = 'https://jgbztxplygotlnalmasg.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpnYnp0eHBseWdvdGxuYWxtYXNnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4NjAwOTgsImV4cCI6MjExMjQzNjA5OH0.Tq27piL3g-1FEU1St6dPOV4xGmDvQas930j1JxBCnCg';
+const sbHeaders = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' };
+const fromRow = (r) => ({ id: r.id, lat: r.lat, lng: r.lng, severity: r.severity, count: r.count, t: Date.parse(r.updated_at) || Date.now(), source: r.source, shared: true });
+
+// Live potholes inside [minLng, minLat, maxLng, maxLat].
+export async function sharedPotholes(box) {
+  const q = `select=id,lat,lng,severity,count,source,updated_at&lat=gte.${box[1]}&lat=lte.${box[3]}&lng=gte.${box[0]}&lng=lte.${box[2]}&limit=5000`;
+  const res = await timedFetch(`${SB_URL}/rest/v1/potholes?${q}`, null, 10000, { headers: sbHeaders });
+  if (!res.ok) throw new Error(`supabase HTTP ${res.status}`);
+  return (await res.json()).map(fromRow);
+}
+async function rpc(name, body) {
+  const res = await timedFetch(`${SB_URL}/rest/v1/rpc/${name}`, null, 10000, { method: 'POST', headers: sbHeaders, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`supabase HTTP ${res.status}`);
+  return res.json();
+}
+export const reportShared = (p) => rpc('report_pothole', { p_lat: p.lat, p_lng: p.lng, p_severity: p.severity, p_source: p.source }).then((r) => (r && r.id ? fromRow(r) : null));
+export const voteShared = (id, still) => rpc('vote_pothole', { p_id: id, p_still: still });

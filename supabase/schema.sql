@@ -25,7 +25,7 @@ create policy "read live potholes" on public.potholes
   using (not removed and updated_at > now() - interval '180 days');
 
 create or replace function public.onway_dist(lat1 float8, lng1 float8, lat2 float8, lng2 float8)
-returns float8 language sql immutable as $$
+returns float8 language sql immutable set search_path = public as $$
   select 2 * 6371000 * asin(sqrt(
     power(sin(radians(lat2 - lat1) / 2), 2) +
     cos(radians(lat1)) * cos(radians(lat2)) * power(sin(radians(lng2 - lng1) / 2), 2)));
