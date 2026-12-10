@@ -7,7 +7,7 @@ const DAY_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const SZEGED = { lat: 46.253, lng: 20.1414 };
 // Bump together with CACHE in sw.js, so the settings show which version is running.
-const APP_VERSION = '27 (kompakt panelek)';
+const APP_VERSION = '28 (kátyúk a minőségcsíkon)';
 const K = { potholes: 'onway.potholes.v1', sens: 'onway.sensitivity.v1', auto: 'onway.auto.v1', places: 'onway.places.v1', recent: 'onway.recent.v1', ttKey: 'onway.tomtom.v1', prefs: 'onway.prefs.v1', queue: 'onway.queue.v1' };
 
 const $ = (id) => document.getElementById(id);
@@ -514,8 +514,14 @@ function renderRoutes() {
     const start = plan.departAt ? plan.departAt.getTime() : Date.now();
     const meta = el('div', { className: 'rrow', style: 'font-size:12.5px' }, el('span', { className: 'muted', textContent: `${formatDist(r.distance)}, érk. ${clock(new Date(start + r.duration * 1000))}${jam}` }), el('span', { textContent: note, style: `color:${color}` }));
     const extras = [incidentSummary(routeIncidents(r.coords, r.cum)), r.unpaved && 'földutas szakasz', r.toll && 'fizetős szakasz'].filter(Boolean).join(', ');
-    const fill = el('span', { style: `width:${r.score}%;background:${color};animation-delay:${0.3 + i * 0.1}s` });
-    const bar = el('div', { className: 'rrow' }, el('span', { className: 'muted', style: 'font-size:11.5px;width:62px', textContent: 'Útminőség' }), el('span', { className: 'bar' }, fill), el('b', { style: 'font-size:12px;width:48px;text-align:right', textContent: `${r.score}/100` }));
+    // the strip is the whole route from start to finish; each pothole sits where it is on the way, in its severity colour
+    const total = r.cum?.at(-1) || r.distance || 1;
+    const fill = el('span', { style: `width:100%;background:${color};animation-delay:${0.3 + i * 0.1}s` });
+    const marks = r.hits.map((h) => {
+      const p = potholes.find((x) => x.id === h.id);
+      return el('i', { className: 'pmark', style: `left:${Math.min(100, Math.max(0, (h.along / total) * 100)).toFixed(1)}%;background:${p?.severity === 'high' ? 'var(--bad)' : 'var(--mid)'}` });
+    });
+    const bar = el('div', { className: 'rrow' }, el('span', { className: 'muted', style: 'font-size:11.5px;width:62px', textContent: 'Útminőség' }), el('span', { className: 'bar' }, fill, ...marks), el('b', { style: 'font-size:12px;width:48px;text-align:right', textContent: `${r.score}/100` }));
     const card = el('button', { className: 'rcard enter', style: `animation-delay:${i * 0.1}s` }, head, meta, bar, ...(extras ? [el('div', { style: 'font-size:12.5px;color:var(--mid)', textContent: `Figyelem: ${extras}` })] : []));
     card.setAttribute('aria-pressed', String(i === plan.sel));
     card.addEventListener('click', () => { plan.sel = i; renderRoutes(); });

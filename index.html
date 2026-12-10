@@ -64,7 +64,8 @@ h1,h2{margin:0;text-wrap:balance}
 .rrow{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .dot{width:10px;height:10px;border-radius:50%;flex:none}
 .badge{font-size:11px;font-weight:600;color:#FF9A80;background:rgba(255,122,89,.15);border-radius:999px;padding:2px 8px}
-.bar{flex:1;height:6px;border-radius:3px;background:#243849;overflow:hidden}
+.bar{flex:1;height:6px;border-radius:3px;background:#243849;position:relative}
+.pmark{position:absolute;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;box-shadow:0 0 0 2px var(--card)}
 .bar>span{display:block;height:6px;border-radius:3px;transform-origin:left;animation:grow .8s var(--ease) backwards}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
 .chip{height:36px;padding:0 12px;border-radius:999px;background:var(--card);font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px}
