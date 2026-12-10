@@ -102,14 +102,14 @@ const ttError = async (res) => {
 // opts: { via, avoid: ['unpavedRoads', ...], departAt: Date, travelMode: 'car' | 'motorcycle' | 'van' | 'truck' }
 export async function trafficRoutes(from, to, key, opts = {}) {
   const params = new URLSearchParams({
-    key, traffic: 'true', maxAlternatives: opts.via ? '0' : '2', instructionsType: 'text', language: 'hu-HU',
+    key, traffic: 'true', maxAlternatives: opts.via ? '0' : String(opts.alternatives ?? 2), instructionsType: 'text', language: 'hu-HU',
     routeRepresentation: 'polyline', computeTravelTimeFor: 'all', travelMode: opts.travelMode || 'car',
   });
   for (const a of opts.avoid || []) params.append('avoid', a);
   for (const t of ['speedLimit', 'lanes', 'unpaved', 'tollRoad', 'traffic']) params.append('sectionType', t);
   if (opts.departAt) params.set('departAt', opts.departAt.toISOString());
   const stops = [from, ...(opts.via ? [opts.via] : []), to].map((p) => `${p.lat},${p.lng}`).join(':');
-  const res = await timedFetch(`${TT}/routing/1/calculateRoute/${stops}/json?${params}`, null, 10000);
+  const res = await timedFetch(`${TT}/routing/1/calculateRoute/${stops}/json?${params}`, null, opts.timeout || 10000);
   if (!res.ok) throw await ttError(res);
   const data = await res.json();
   if (!data.routes?.length) throw new Error('no route');

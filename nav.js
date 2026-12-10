@@ -13,14 +13,14 @@ export function cumulative(coords) {
 // Nearest point of the line to p: distance off the line and distance along it (m).
 export function project(coords, cum, p) {
   const kx = Math.cos(p.lat * Math.PI / 180) * 111320, ky = 110540;
-  let best = { off: Infinity, along: 0 };
+  let best = { off: Infinity, along: 0, i: 1, t: 0 };
   for (let i = 1; i < coords.length; i++) {
     const ax = (coords[i - 1][0] - p.lng) * kx, ay = (coords[i - 1][1] - p.lat) * ky;
     const bx = (coords[i][0] - p.lng) * kx, by = (coords[i][1] - p.lat) * ky;
     const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
     const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
     const off = Math.hypot(ax + t * dx, ay + t * dy);
-    if (off < best.off) best = { off, along: cum[i - 1] + t * (cum[i] - cum[i - 1]) };
+    if (off < best.off) best = { off, along: cum[i - 1] + t * (cum[i] - cum[i - 1]), i, t };
   }
   return best;
 }
@@ -135,6 +135,6 @@ export const isDaylight = (date, lat, lng) => { const { rise, set } = sunTimes(d
 
 // Navigation zoom: closer in town, further out at speed, and close again just before a turn.
 export function navZoom(kmh, toManeuver) {
-  const z = Math.max(15, Math.min(17, 17 - ((kmh || 0) - 30) / 40));
-  return toManeuver != null && toManeuver < 200 ? Math.max(z, 17.3) : z;
+  const z = Math.max(14.5, Math.min(17.5, 17.5 - ((kmh || 0) - 20) / 33));
+  return toManeuver != null && toManeuver < 150 && kmh < 70 ? Math.max(z, 17.3) : z;
 }

@@ -7,7 +7,7 @@ const DAY_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const SZEGED = { lat: 46.253, lng: 20.1414 };
 // Bump together with CACHE in sw.js, so the settings show which version is running.
-const APP_VERSION = '25 (közös kátyútérkép)';
+const APP_VERSION = '26 (gyors tervezés, úthoz igazodó jelölő)';
 const K = { potholes: 'onway.potholes.v1', sens: 'onway.sensitivity.v1', auto: 'onway.auto.v1', places: 'onway.places.v1', recent: 'onway.recent.v1', ttKey: 'onway.tomtom.v1', prefs: 'onway.prefs.v1', queue: 'onway.queue.v1' };
 
 const $ = (id) => document.getElementById(id);
@@ -81,9 +81,14 @@ function routeIncidents(coords, cum) {
 function showIncidents(ids) { shownIncidents = new Set(ids); map.getSource('incidents')?.setData(incidentData()); }
 // Slowdowns on the route itself, coloured by how bad they are.
 let jamRoute = null;
-function setJams(route) {
+function setJams(route, snap = null) {
   jamRoute = route;
-  const features = (route?.jams || []).map((j) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: route.coords.slice(j.from, j.to + 1) }, properties: { color: j.mag >= 3 ? '#FF5F57' : '#F2C14E' } }));
+  const from = snap?.i ?? 0;
+  const features = (route?.jams || []).filter((j) => j.to >= from).map((j) => {
+    const coords = route.coords.slice(Math.max(j.from, from), j.to + 1);
+    if (snap && j.from < from) coords.unshift([snap.lng, snap.lat]);
+    return { type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { color: j.mag >= 3 ? '#FF5F57' : '#F2C14E' } };
+  }).filter((f) => f.geometry.coordinates.length > 1);
   map.getSource('jams')?.setData({ type: 'FeatureCollection', features });
 }
 function incidentSummary(list) {
@@ -234,7 +239,23 @@ puckEl.innerHTML = '<span class="halo"></span><span class="dot"></span><svg clas
 const puck = new maplibregl.Marker({ element: puckEl, rotationAlignment: 'map', pitchAlignment: 'map' });
 let puckAt = null, puckAnim = 0, puckOnMap = false;
 // glide the marker to each new fix instead of jumping, in step with the camera
-function movePuck(to) {
+// Where the car is on the route: the nearest point of the line and the line's direction there, when within 25 m.
+function snapToRoute(p) {
+  if (!nav?.route) return null;
+  const pr = project(nav.route.coords, nav.cum, p);
+  if (pr.off > 25) return null;
+  const a = nav.route.coords[pr.i - 1], b = nav.route.coords[pr.i];
+  const dx = (b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), dy = b[1] - a[1];
+  return { lng: a[0] + (b[0] - a[0]) * pr.t, lat: a[1] + (b[1] - a[1]) * pr.t, i: pr.i, bearing: (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360 };
+}
+// The route line and jams start at the car, so the part already driven disappears.
+function trimNavLine(snap) {
+  if (!snap || !nav?.route || snap.i === nav.trimmedAt) return;
+  nav.trimmedAt = snap.i;
+  setRoutesOnMap({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: [[snap.lng, snap.lat], ...nav.route.coords.slice(snap.i)] }, properties: { color: qualityColor(nav.score), sel: 1 } }] });
+  setJams(nav.route, snap);
+}
+function movePuck(to, bearing) {
   const from = puckAt || to;
   const t0 = performance.now(), dur = puckAt ? 900 : 0;
   cancelAnimationFrame(puckAnim);
@@ -247,9 +268,10 @@ function movePuck(to) {
   // a marker needs its position before it goes on the map, and only once
   if (!puckOnMap) { puck.setLngLat([from.lng, from.lat]).addTo(map); puckOnMap = true; }
   puckAnim = requestAnimationFrame(tick);
-  const moving = heading != null && speed != null && speed > 1.5;
+  const dir = bearing ?? heading;
+  const moving = dir != null && speed != null && speed > 1.5;
   puckEl.classList.toggle('heading', moving);
-  if (moving) puck.setRotation(heading);
+  if (moving) puck.setRotation(dir);
 }
 const destPin = new maplibregl.Marker({ element: el('div', { className: 'pin' }), anchor: 'bottom' });
 const viaEl = el('div', { className: 'via-pin' });
@@ -271,12 +293,13 @@ function onFix(f) {
   if (lastFix) {
     step = metres(lastFix, next);
     const dt = (next.t - lastFix.t) / 1000;
-    speed = f.coords.speed != null && Number.isFinite(f.coords.speed) ? f.coords.speed : dt > 0 ? step / dt : null;
+    speed = f.coords.speed != null && Number.isFinite(f.coords.speed) && f.coords.speed >= 0 ? f.coords.speed : dt > 0 ? step / dt : null;
   }
   heading = f.coords.heading != null && Number.isFinite(f.coords.heading) ? f.coords.heading : heading;
   lastFix = next;
   pos = next;
-  movePuck(pos);
+  const snap = snapToRoute(pos);
+  movePuck(snap || pos, snap?.bearing);
   if (!centred && !nav && !plan) { map.jumpTo({ center: [pos.lng, pos.lat], zoom: 15 }); centred = true; updateMapStyle(); loadShared(aroundBox(pos)); flushQueue(); }
   while (fixWaiters.length) fixWaiters.shift()(pos);
   const gpsSpeed = f.coords.speed != null && Number.isFinite(f.coords.speed) && f.coords.speed >= 0 ? f.coords.speed : null;
@@ -313,6 +336,7 @@ function renderHome() {
     $('usual-title').textContent = target === places.work ? 'Irány a munkahely' : 'Irány haza';
     $('usual-sub').textContent = target.name;
     $('usual-go').onclick = () => openRoutes(target);
+    prefetchRoutes(target);
   }
 
   const rows = [];
@@ -364,6 +388,7 @@ function onSearchInput(e) {
     try {
       const list = await search(q, pos || SZEGED, searchAbort.signal, ttKey);
       searchCache.set(key, list);
+      prefetchRoutes(list[0]);
       $('places').hidden = true;
       render(list);
     } catch (err) {
@@ -397,21 +422,79 @@ async function openRoutes(dest) {
   $('routes-title').textContent = `Útvonalak ide: ${dest.name}`;
   $('start-nav').disabled = true;
   $('route-list').replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: 'Útvonalat tervezek…' }));
+  $('route-status').textContent = '';
   destPin.setLngLat([dest.lng, dest.lat]).addTo(map);
   let from;
   try { from = await getPos(); } catch { return routeError('Nem találom a helyed, ezért nem tudok útvonalat tervezni.'); }
-  try {
-    const [raw] = await Promise.all([fetchRoutes(from, dest, { departAt: plan.departAt }), loadShared([Math.min(from.lng, dest.lng) - 0.1, Math.min(from.lat, dest.lat) - 0.1, Math.max(from.lng, dest.lng) + 0.1, Math.max(from.lat, dest.lat) + 0.1])]);
-    const scored = raw.map((r) => ({ ...r, ...scoreRoute(r.coords, potholes) }));
-    plan.options = labelRoutes(scored).map((o) => ({ ...o, route: scored[o.i] }));
-    plan.fastest = scored.reduce((a, b) => (b.duration < a.duration ? b : a));
-    plan.sel = 0;
-    renderRoutes();
+  const myPlan = plan;
+  const cached = cachedRoutes(from, dest, plan.departAt);
+  if (cached) { showRoutes(myPlan, cached, 'tomtom', true); afterRoutes(myPlan); return; }
+
+  // ask the quick and the full TomTom answer at once, and the free router as a backup; show whatever is best so far
+  let rank = 0, got = false;
+  const take = (raw, level, fit) => {
+    if (plan !== myPlan || nav || level < rank || !raw?.length) return;
+    rank = level; got = true;
+    showRoutes(myPlan, raw, level >= 2 ? 'tomtom' : 'osrm', fit);
+    if (level === 3) putCache(from, dest, plan.departAt, raw);
+  };
+  const jobs = [];
+  if (ttKey) {
+    const o = ttOpts({ departAt: plan.departAt });
+    jobs.push(trafficRoutes(from, dest, ttKey, { ...o, alternatives: 0, timeout: 8000 }).then((r) => take(r, 2, rank < 1)));
+    jobs.push(trafficRoutes(from, dest, ttKey, { ...o, timeout: 12000 }).then((r) => take(r, 3, rank < 1)));
+  }
+  // the free router only fills in when TomTom is slow or missing
+  jobs.push(new Promise((ok) => setTimeout(ok, ttKey ? 2500 : 0)).then(() => (rank ? null : osrmRoutes(from, dest))).then((r) => r && take(r, 1, true)));
+  $('route-status').textContent = '';
+  const results = await Promise.allSettled(jobs);
+  if (plan !== myPlan) return;
+  if (!got) return routeError('Most nem sikerült útvonalat tervezni. Ellenőrizd az internetet, és próbáld újra.');
+  if (ttKey && rank < 2) toast(results.slice(0, 2).some((r) => String(r.reason?.message || '').startsWith('key')) ? 'A TomTom kulcs nem működik, forgalom nélkül tervezek.' : 'A forgalmi adat most nem elérhető, forgalom nélkül tervezek.');
+  afterRoutes(myPlan);
+}
+// Draw a set of routes; keeps the chosen kind of route selected when a better answer replaces the first one.
+function showRoutes(p, raw, source, fit) {
+  const scored = raw.map((r) => ({ ...r, ...scoreRoute(r.coords, potholes) }));
+  const keep = p.options[p.sel]?.label;
+  p.raw = raw;
+  p.options = labelRoutes(scored).map((o) => ({ ...o, route: scored[o.i] }));
+  p.fastest = scored.reduce((a, b) => (b.duration < a.duration ? b : a));
+  p.sel = Math.max(0, p.options.findIndex((o) => o.label === keep));
+  $('route-status').textContent = source === 'osrm' && ttKey ? 'Forgalmi adatok betöltése…' : '';
+  renderRoutes();
+  if (fit) {
     const b = new maplibregl.LngLatBounds();
-    for (const o of plan.options) for (const c of o.route.coords) b.extend(c);
+    for (const o of p.options) for (const c of o.route.coords) b.extend(c);
     map.fitBounds(b, { padding: { top: 90, left: 40, right: 40, bottom: document.querySelector('#v-routes .sheet').offsetHeight + 30 }, duration: 700 });
-    loadIncidents(plan.options.map((o) => o.route.coords), !!plan.departAt).then(() => { if (plan?.options.length && !nav) renderRoutes(); });
-  } catch { routeError('Most nem sikerült útvonalat tervezni. Ellenőrizd az internetet, és próbáld újra.'); }
+  }
+}
+// Potholes and incidents load after the routes are on screen, then the cards update.
+function afterRoutes(p) {
+  $('route-status').textContent = '';
+  const coords = p.options.map((o) => o.route.coords);
+  const box = boxOf(coords, 0.02);
+  Promise.all([loadShared(box), loadIncidents(coords, !!p.departAt)]).then(() => {
+    if (plan === p && p.raw && !nav) showRoutes(p, p.raw, 'tomtom', false);
+  });
+}
+
+// Routes planned in the last 3 minutes from about the same place are reused; tapping a place starts planning early.
+const routeCache = new Map();
+const cacheKey = (from, to, departAt) => `${from.lat.toFixed(3)},${from.lng.toFixed(3)}>${to.lat.toFixed(4)},${to.lng.toFixed(4)}|${departAt ? departAt.getTime() : 'now'}|${JSON.stringify(ttOpts())}`;
+function cachedRoutes(from, to, departAt) {
+  const hit = routeCache.get(cacheKey(from, to, departAt));
+  return hit && Date.now() - hit.t < 180000 ? hit.raw : null;
+}
+function putCache(from, to, departAt, raw) { routeCache.set(cacheKey(from, to, departAt), { t: Date.now(), raw }); }
+const prefetching = new Set();
+function prefetchRoutes(dest) {
+  if (!ttKey || !pos || !dest) return;
+  const k = cacheKey(pos, dest, null);
+  if (prefetching.has(k) || cachedRoutes(pos, dest, null)) return;
+  prefetching.add(k);
+  const from = pos;
+  trafficRoutes(from, dest, ttKey, ttOpts({ timeout: 12000 })).then((raw) => putCache(from, dest, null, raw)).catch(() => {}).finally(() => prefetching.delete(k));
 }
 function routeError(text) {
   const retry = el('button', { className: 'secondary ring', textContent: 'Újra' });
@@ -500,6 +583,7 @@ function setRoute(route) {
   nav.cum = cumulative(route.coords);
   nav.total = nav.cum[nav.cum.length - 1];
   nav.lastAlong = null;
+  nav.trimmedAt = null;
   nav.stepAt = route.steps.map((s) => project(route.coords, nav.cum, { lat: s.maneuver.location[1], lng: s.maneuver.location[0] }).along);
   rescoreNav();
 }
@@ -510,7 +594,8 @@ function rescoreNav() {
   nav.score = s.score;
   nav.incHits = routeIncidents(nav.route.coords, nav.cum);
   showIncidents(nav.incHits.map((h) => h.inc.id));
-  setJams(nav.route);
+  setJams(nav.route, pos ? snapToRoute(pos) : null);
+  nav.trimmedAt = null;
 }
 // Index of the route point just behind `along` (binary search on the cumulative distances).
 function pointIndex(along) {
@@ -551,20 +636,25 @@ function navFix(gpsStep) {
   }
   nav.distance += step;
   $('n-speed').textContent = speed != null ? `${Math.round(speed * 3.6)} km/h` : '–';
+  const snap = snapToRoute(pos);
+  trimNavLine(snap);
   if (following && !overview) {
     let toTurn = null;
     if (nav.route && nav.lastAlong != null) { const nx = nav.stepAt.find((a, i) => i > 0 && a > nav.lastAlong + 5); if (nx != null) toTurn = nx - nav.lastAlong; }
-    const cam = { center: [pos.lng, pos.lat], zoom: navZoom(speed != null ? speed * 3.6 : 0, toTurn), pitch: view3d ? 55 : 0, duration: 900, easing: (t) => t, padding: navPadding(0.5) };
+    // smooth the speed so the zoom glides instead of jumping on every GPS fix
+    nav.zoomKmh = nav.zoomKmh == null ? (speed ?? 0) * 3.6 : nav.zoomKmh * 0.6 + (speed ?? 0) * 3.6 * 0.4;
+    const cam = { center: snap ? [snap.lng, snap.lat] : [pos.lng, pos.lat], zoom: navZoom(nav.zoomKmh, toTurn), pitch: view3d ? 55 : 0, duration: 900, easing: (t) => t, padding: navPadding(0.5) };
     if (northUp) cam.bearing = 0;
+    else if (snap && speed > 2) cam.bearing = snap.bearing;
     else if (heading != null && speed > 2) cam.bearing = heading;
     map.easeTo(cam);
   }
   if (!nav.route) return freeDriveFix();
 
   const { off, along } = project(nav.route.coords, nav.cum, pos);
-  if (off > 50) {
+  if (off > 35) {
     nav.offCount += 1;
-    if (nav.offCount >= 3 && Date.now() - nav.lastReroute > 15000) reroute();
+    if (nav.offCount >= 2 && Date.now() - nav.lastReroute > 8000) reroute();
   } else nav.offCount = 0;
 
   const remaining = Math.max(0, nav.total - along);
@@ -670,7 +760,7 @@ async function reroute(quiet = false) {
   nav.lastReroute = Date.now();
   if (!quiet) toast('Letértél az útról, új útvonalat tervezek.');
   try {
-    const raw = await fetchRoutes(pos, nav.dest, { via: nav.via });
+    const raw = await fetchRoutes(pos, nav.dest, { via: nav.via, alternatives: 0, timeout: 8000 });
     const scored = raw.map((r) => ({ ...r, ...scoreRoute(r.coords, potholes) }));
     const labelled = labelRoutes(scored);
     const pick = labelled.find((o) => o.label === nav.label) || labelled[0];

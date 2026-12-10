@@ -67,8 +67,9 @@ console.log('nav: all checks passed');
   assert.ok(Math.abs(hm(jun.rise) - (2 * 60 + 45)) < 15 && Math.abs(hm(jun.set) - (18 * 60 + 30)) < 15, `${jun.rise.toISOString()} ${jun.set.toISOString()}`);
   assert.equal(isDaylight(new Date(Date.UTC(2026, 11, 8, 21)), 46.253, 20.141), false);
   assert.equal(isDaylight(new Date(Date.UTC(2026, 11, 8, 11)), 46.253, 20.141), true);
-  assert.equal(navZoom(20, null), 17);
-  assert.equal(navZoom(130, null), 15);
-  assert.equal(navZoom(130, 150), 17.3);
+  assert.equal(navZoom(20, null), 17.5);
+  assert.equal(navZoom(130, null), 14.5);
+  assert.equal(navZoom(130, 150), 14.5);
+  assert.equal(navZoom(40, 100), 17.3);
   console.log('sun + zoom: checks passed');
 }
