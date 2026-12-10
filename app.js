@@ -7,7 +7,7 @@ const DAY_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const SZEGED = { lat: 46.253, lng: 20.1414 };
 // Bump together with CACHE in sw.js, so the settings show which version is running.
-const APP_VERSION = '26 (gyors tervezés, úthoz igazodó jelölő)';
+const APP_VERSION = '27 (kompakt panelek)';
 const K = { potholes: 'onway.potholes.v1', sens: 'onway.sensitivity.v1', auto: 'onway.auto.v1', places: 'onway.places.v1', recent: 'onway.recent.v1', ttKey: 'onway.tomtom.v1', prefs: 'onway.prefs.v1', queue: 'onway.queue.v1' };
 
 const $ = (id) => document.getElementById(id);
@@ -682,6 +682,7 @@ function navFix(gpsStep) {
   const incAhead = (nav.incHits || []).filter((h) => h.along > along - 20 && h.along - along <= 2000);
   $('ahead-dot').style.background = nav.via ? 'var(--accent)' : incAhead.length ? 'var(--bad)' : ahead.length ? 'var(--mid)' : 'var(--good)';
   const viaAlong = nav.via ? project(nav.route.coords, nav.cum, nav.via).along : null;
+  $('ahead').hidden = !((nav.via && viaAlong > along) || incAhead.length || ahead.length);
   $('ahead-text').textContent = nav.via && viaAlong > along ? `Megálló: ${nav.via.name}, ${formatDist(viaAlong - along)}` : incAhead.length ? `Előttünk: ${incAhead[0].inc.name.toLowerCase()}, ${formatDist(Math.max(0, incAhead[0].along - along))}` : ahead.length ? `Előttünk 2 km-en ${ahead.length} kátyú` : 'Előttünk 2 km-en nincs ismert kátyú';
   const inc = incAhead.find((h) => h.along - along <= 1000 && !nav.dismissed.has(h.inc.id));
   if (inc) return showIncidentAlert(inc.inc, Math.max(0, inc.along - along));
@@ -704,6 +705,7 @@ function freeDriveFix() {
   $('eta-time').textContent = formatDist(nav.distance);
   $('eta-sub').textContent = `megtett út, ${formatDur((Date.now() - nav.startTime) / 1000)}`;
   const near = potholes.map((p) => ({ p, d: metres(pos, p) })).filter((x) => x.d <= 300);
+  $('ahead').hidden = !near.length;
   $('ahead-dot').style.background = near.length ? 'var(--mid)' : 'var(--good)';
   $('ahead-text').textContent = near.length ? `300 m-en belül ${near.length} kátyú` : 'A közelben nincs ismert kátyú';
   const soon = near.filter((x) => x.d <= 120 && !nav.dismissed.has(x.p.id)).sort((a, b) => a.d - b.d)[0];
@@ -783,7 +785,7 @@ function onMotion(e) {
 }
 map.on('dragstart', () => { if (nav) following = false; });
 // Foldable tools and a smaller bottom panel, both remembered.
-const ui = { sideFolded: false, sheetCompact: false, ...load('onway.ui.v1', {}) };
+const ui = { sideFolded: false, sheetCompact: true, ...load('onway.ui.v2', {}) };
 function applyUi() {
   $('side').classList.toggle('folded', ui.sideFolded);
   $('side-toggle').setAttribute('aria-expanded', String(!ui.sideFolded));
@@ -792,8 +794,8 @@ function applyUi() {
   $('sheet-grab').setAttribute('aria-expanded', String(!ui.sheetCompact));
   $('sheet-grab').setAttribute('aria-label', ui.sheetCompact ? 'Részletek megjelenítése' : 'Részletek elrejtése');
 }
-$('side-toggle').addEventListener('click', () => { ui.sideFolded = !ui.sideFolded; save('onway.ui.v1', ui); applyUi(); });
-$('sheet-grab').addEventListener('click', () => { ui.sheetCompact = !ui.sheetCompact; save('onway.ui.v1', ui); applyUi(); });
+$('side-toggle').addEventListener('click', () => { ui.sideFolded = !ui.sideFolded; save('onway.ui.v2', ui); applyUi(); });
+$('sheet-grab').addEventListener('click', () => { ui.sheetCompact = !ui.sheetCompact; save('onway.ui.v2', ui); applyUi(); });
 // let the floating buttons and the camera follow the panel's real height
 new ResizeObserver(() => {
   const h = $('nav-sheet').offsetHeight;
