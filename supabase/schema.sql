@@ -91,3 +91,45 @@ revoke all on function public.vote_pothole(uuid, boolean) from public;
 grant execute on function public.report_pothole(float8, float8, text, text) to anon, authenticated;
 grant execute on function public.vote_pothole(uuid, boolean) to anon, authenticated;
 grant select on public.potholes to anon, authenticated;
+
+-- Live drivers: who is on the road right now (opt-in, anonymous, kept for 5 minutes)
+create table if not exists public.drivers (
+  id uuid primary key,
+  lat double precision not null,
+  lng double precision not null,
+  heading real,
+  speed real not null,
+  updated_at timestamptz not null default now()
+);
+create index if not exists drivers_updated_idx on public.drivers (updated_at);
+alter table public.drivers enable row level security;
+-- no policies: the table is reached only through the two functions below
+
+create or replace function public.drivers_ping(p_id uuid, p_lat double precision, p_lng double precision, p_heading real, p_speed real)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_lat not between -90 and 90 or p_lng not between -180 and 180 or p_speed not between 0 and 90 then
+    raise exception 'bad position';
+  end if;
+  insert into drivers (id, lat, lng, heading, speed, updated_at)
+  values (p_id, p_lat, p_lng, case when p_heading between 0 and 360 then p_heading end, p_speed, now())
+  on conflict (id) do update set lat = excluded.lat, lng = excluded.lng, heading = excluded.heading, speed = excluded.speed, updated_at = now();
+  delete from drivers where updated_at < now() - interval '5 minutes';
+end $$;
+
+create or replace function public.drivers_near(p_id uuid, p_lat double precision, p_lng double precision, p_km double precision default 10)
+returns table (tag text, lat double precision, lng double precision, heading real, speed real, age_s integer)
+language sql security definer set search_path = public stable as $$
+  select left(md5(d.id::text), 10), d.lat, d.lng, d.heading, d.speed, extract(epoch from now() - d.updated_at)::int
+  from drivers d
+  where d.id <> p_id
+    and d.updated_at > now() - interval '2 minutes'
+    and d.lat between p_lat - least(p_km, 25) / 111.0 and p_lat + least(p_km, 25) / 111.0
+    and d.lng between p_lng - least(p_km, 25) / (111.0 * cos(radians(p_lat))) and p_lng + least(p_km, 25) / (111.0 * cos(radians(p_lat)))
+  limit 300;
+$$;
+
+revoke all on function public.drivers_ping(uuid, double precision, double precision, real, real) from public;
+revoke all on function public.drivers_near(uuid, double precision, double precision, double precision) from public;
+grant execute on function public.drivers_ping(uuid, double precision, double precision, real, real) to anon, authenticated;
+grant execute on function public.drivers_near(uuid, double precision, double precision, double precision) to anon, authenticated;

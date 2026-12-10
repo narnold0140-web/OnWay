@@ -1,13 +1,13 @@
 import { createDetector, metres, addHit } from './detect.js';
 import { cumulative, project, scoreRoute, labelRoutes, instruction, formatDist, formatDur, qualityColor, qualityWord, createOdometer, isDaylight, navZoom } from './nav.js';
-import { search, routes as osrmRoutes, trafficRoutes, trafficTiles, incidents as fetchIncidents, alongRoute, PLACE_TYPES, sharedPotholes, reportShared, voteShared } from './services.js';
+import { search, routes as osrmRoutes, trafficRoutes, trafficTiles, incidents as fetchIncidents, alongRoute, PLACE_TYPES, sharedPotholes, reportShared, voteShared, pingDriver, nearDrivers } from './services.js';
 
 const STYLE = 'https://tiles.openfreemap.org/styles/dark';
 const DAY_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const SZEGED = { lat: 46.253, lng: 20.1414 };
 // Bump together with CACHE in sw.js, so the settings show which version is running.
-const APP_VERSION = '28 (kátyúk a minőségcsíkon)';
+const APP_VERSION = '29 (látjuk egymást)';
 const K = { potholes: 'onway.potholes.v1', sens: 'onway.sensitivity.v1', auto: 'onway.auto.v1', places: 'onway.places.v1', recent: 'onway.recent.v1', ttKey: 'onway.tomtom.v1', prefs: 'onway.prefs.v1', queue: 'onway.queue.v1' };
 
 const $ = (id) => document.getElementById(id);
@@ -26,7 +26,7 @@ let recent = load(K.recent, []);
 const DEFAULT_TT_KEY = '0eUf1Nk11X8NEjhwxb8CnAqkIe6sKaY5';
 let ttKey = load(K.ttKey, '') || DEFAULT_TT_KEY;
 // Live traffic when the user has a TomTom key; otherwise free routing without traffic.
-let prefs = { avoidUnpaved: true, avoidToll: false, avoidMotorway: false, vehicle: 'car', speedWarn: true, ...load(K.prefs, {}) };
+let prefs = { avoidUnpaved: true, avoidToll: false, avoidMotorway: false, vehicle: 'car', speedWarn: true, share: false, ...load(K.prefs, {}) };
 const ttOpts = (extra = {}) => ({
   travelMode: prefs.vehicle,
   avoid: [prefs.avoidUnpaved && 'unpavedRoads', prefs.avoidToll && 'tollRoads', prefs.avoidMotorway && 'motorways'].filter(Boolean),
@@ -138,6 +138,11 @@ const potholeData = () => ({
 const sevColor = ['case', ['==', ['get', 'severity'], 'high'], '#FF5F57', '#F2C14E'];
 map.on('style.load', () => {
   requestAnimationFrame(() => setJams(jamRoute));
+  if (map.hasImage && !map.hasImage('ow-arrow')) map.addImage('ow-arrow', arrowImage(), { sdf: true });
+  map.addSource('drivers', { type: 'geojson', data: driverData() });
+  map.addLayer({ id: 'drivers', type: 'symbol', source: 'drivers',
+    layout: { 'icon-image': 'ow-arrow', 'icon-size': 0.5, 'icon-rotate': ['get', 'heading'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+    paint: { 'icon-color': ['step', ['get', 'kmh'], '#FF5F57', 10, '#F2C14E', 40, '#5FD39A'], 'icon-halo-color': '#0F1B26', 'icon-halo-width': 1.5, 'icon-opacity': 0.9 } });
   map.addSource('routes', { type: 'geojson', data: routeData });
   map.addLayer({ id: 'routes-casing', type: 'line', source: 'routes', filter: ['==', ['get', 'sel'], 1], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0F1B26', 'line-width': 12 } });
   map.addLayer({ id: 'routes-line', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'sel'] },
@@ -151,6 +156,53 @@ map.on('style.load', () => {
   map.addLayer({ id: 'pothole-halo', type: 'circle', source: 'potholes', paint: { 'circle-radius': ['case', ['==', ['get', 'severity'], 'high'], 16, 12], 'circle-color': sevColor, 'circle-opacity': 0.18 } });
   map.addLayer({ id: 'pothole', type: 'circle', source: 'potholes', paint: { 'circle-radius': ['case', ['==', ['get', 'severity'], 'high'], 7, 5.5], 'circle-color': sevColor, 'circle-stroke-color': '#0F1B26', 'circle-stroke-width': 2 } });
 });
+// ---------- other OnWay drivers (opt-in, anonymous): a new id every trip, nothing sent near start or destination
+let drivers = [], liveTimer = null;
+function arrowImage() {
+  const c = document.createElement('canvas'); c.width = c.height = 48;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.beginPath(); g.moveTo(24, 4); g.lineTo(40, 42); g.lineTo(24, 33); g.lineTo(8, 42); g.closePath(); g.fill();
+  const d = g.getImageData(0, 0, 48, 48);
+  return { width: 48, height: 48, data: d.data };
+}
+function driverData() {
+  return { type: 'FeatureCollection', features: drivers.map((d) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [d.lng, d.lat] }, properties: { heading: d.heading ?? 0, kmh: Math.round(d.speed * 3.6), age: d.age_s } })) };
+}
+function startLive() {
+  stopLive();
+  if (!prefs.share || !nav) return;
+  liveTick();
+  liveTimer = setInterval(liveTick, 5000);
+}
+function stopLive() {
+  clearInterval(liveTimer); liveTimer = null;
+  drivers = [];
+  map.getSource('drivers')?.setData(driverData());
+}
+async function liveTick() {
+  if (!nav || !pos || !prefs.share) return;
+  nav.start ??= pos;
+  const nearEnds = metres(pos, nav.start) < 500 || (nav.dest && metres(pos, nav.dest) < 500);
+  if ((speed ?? 0) * 3.6 > 5 && !nearEnds) pingDriver(nav.liveId, pos, heading, speed);
+  try { drivers = await nearDrivers(nav.liveId, pos, 10); } catch { return; }
+  if (!nav) return;
+  map.getSource('drivers')?.setData(driverData());
+  if (nav.route) navFix(0); // a slow-traffic warning should not wait for the next GPS fix
+}
+// Three or more OnWay drivers crawling within 300 m of each other ahead on the route = slow traffic.
+function liveJam(along) {
+  const slow = drivers.filter((d) => d.speed < 2.8).map((d) => project(nav.route.coords, nav.cum, d)).filter((p) => p.off <= 25 && p.along > along && p.along - along <= 2000).map((p) => p.along).sort((a, b) => a - b);
+  for (let i = 0; i + 2 < slow.length; i++) if (slow[i + 2] - slow[i] <= 300) return { along: slow[i], count: slow.filter((a) => a >= slow[i] && a - slow[i] <= 300).length };
+  return null;
+}
+const nearbyText = () => (prefs.share && drivers.length ? `, ${drivers.length} OnWay-es a közelben` : '');
+map.on('click', 'drivers', (e) => {
+  const p = e.features[0].properties;
+  const box = el('div', { style: 'display:flex;flex-direction:column;gap:2px;font-size:13px' }, el('b', { textContent: `${p.kmh} km/h`, style: 'font-size:15px' }), el('span', { className: 'muted', textContent: p.age < 10 ? 'épp most frissült' : `${p.age} másodperce frissült` }));
+  new maplibregl.Popup({ closeButton: false, offset: 12 }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+});
+
 function setRoutesOnMap(fc) { routeData = fc; map.getSource('routes')?.setData(fc); }
 function savePotholes() { save(K.potholes, potholes); map.getSource('potholes')?.setData(potholeData()); if (nav) rescoreNav(); }
 
@@ -563,7 +615,9 @@ async function startNav(option) {
   nav = {
     option, dest: plan?.dest || null, label: option?.label, startTime: Date.now(), distance: 0, newCount: 0,
     offCount: 0, lastReroute: 0, lastTrafficCheck: Date.now(), lastIncidents: Date.now(), dismissed: new Set(), alertId: null, alertKind: null, arrived: false, via: null, overLimit: false,
+    liveId: crypto.randomUUID?.() || '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (Math.random() * 16) >> (c / 4)).toString(16)),
   };
+  startLive();
   if (option) { setRoute(option.route); setRoutesOnMap({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: option.route.coords }, properties: { color: qualityColor(option.route.score), sel: 1 } }] }); }
   else { setRoutesOnMap(empty); destPin.remove(); setJams(null); showIncidents([]); }
   show('nav');
@@ -674,7 +728,7 @@ function navFix(gpsStep) {
   setArrow(ins.angle);
   const left = nav.route.duration * (remaining / nav.total);
   $('eta-time').textContent = formatDur(left);
-  $('eta-sub').textContent = `${formatDist(remaining)}, érkezés ${clock(new Date(Date.now() + left * 1000))}`;
+  $('eta-sub').textContent = `${formatDist(remaining)}, érkezés ${clock(new Date(Date.now() + left * 1000))}${nearbyText()}`;
 
   showSpeedLimit(along);
   showLanes(along);
@@ -692,6 +746,9 @@ function navFix(gpsStep) {
   $('ahead-text').textContent = nav.via && viaAlong > along ? `Megálló: ${nav.via.name}, ${formatDist(viaAlong - along)}` : incAhead.length ? `Előttünk: ${incAhead[0].inc.name.toLowerCase()}, ${formatDist(Math.max(0, incAhead[0].along - along))}` : ahead.length ? `Előttünk 2 km-en ${ahead.length} kátyú` : 'Előttünk 2 km-en nincs ismert kátyú';
   const inc = incAhead.find((h) => h.along - along <= 1000 && !nav.dismissed.has(h.inc.id));
   if (inc) return showIncidentAlert(inc.inc, Math.max(0, inc.along - along));
+  const jam = prefs.share ? liveJam(along) : null;
+  const jamId = jam && `ow-${Math.round(jam.along / 300)}`;
+  if (jam && jam.along - along <= 1000 && !nav.dismissed.has(jamId)) return showIncidentAlert({ id: jamId, name: 'Lassú forgalom', text: `${jam.count} OnWay-es autó lassan halad előtted` }, jam.along - along);
   const soon = ahead.filter((h) => h.along - along <= 250 && !nav.dismissed.has(h.id)).sort((a, b) => a.along - b.along)[0];
   showAlert(soon ? potholes.find((p) => p.id === soon.id) : null, soon ? soon.along - along : 0);
 }
@@ -709,7 +766,7 @@ function freeDriveFix() {
   $('man-text').textContent = autoDetect ? 'Vezess nyugodtan, figyelem az utat' : 'Az automatikus észlelés ki van kapcsolva';
   setArrow(0);
   $('eta-time').textContent = formatDist(nav.distance);
-  $('eta-sub').textContent = `megtett út, ${formatDur((Date.now() - nav.startTime) / 1000)}`;
+  $('eta-sub').textContent = `megtett út, ${formatDur((Date.now() - nav.startTime) / 1000)}${nearbyText()}`;
   const near = potholes.map((p) => ({ p, d: metres(pos, p) })).filter((x) => x.d <= 300);
   $('ahead').hidden = !near.length;
   $('ahead-dot').style.background = near.length ? 'var(--mid)' : 'var(--good)';
@@ -883,6 +940,7 @@ function endNav(arrived) {
   const n = nav;
   nav = null;
   window.removeEventListener('devicemotion', onMotion);
+  stopLive();
   wakeLock?.release?.(); wakeLock = null;
   map.easeTo({ pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 500 });
   setRoutesOnMap(empty); destPin.remove(); viaPin.remove(); setJams(null); showIncidents([]);
@@ -976,12 +1034,14 @@ $('av-unpaved').checked = prefs.avoidUnpaved;
 $('av-toll').checked = prefs.avoidToll;
 $('av-motorway').checked = prefs.avoidMotorway;
 $('speed-warn').checked = prefs.speedWarn;
+$('share-pos').checked = prefs.share;
 const savePrefs = () => save(K.prefs, prefs);
 $('vehicle').addEventListener('change', (e) => { prefs.vehicle = e.target.value; savePrefs(); });
 $('av-unpaved').addEventListener('change', (e) => { prefs.avoidUnpaved = e.target.checked; savePrefs(); });
 $('av-toll').addEventListener('change', (e) => { prefs.avoidToll = e.target.checked; savePrefs(); });
 $('av-motorway').addEventListener('change', (e) => { prefs.avoidMotorway = e.target.checked; savePrefs(); });
 $('speed-warn').addEventListener('change', (e) => { prefs.speedWarn = e.target.checked; savePrefs(); });
+$('share-pos').addEventListener('change', (e) => { prefs.share = e.target.checked; savePrefs(); if (nav) startLive(); });
 $('auto').addEventListener('change', (e) => { autoDetect = e.target.checked; save(K.auto, autoDetect); });
 $('open-settings').addEventListener('click', () => $('dlg-settings').showModal());
 $('settings-close').addEventListener('click', () => $('dlg-settings').close());

@@ -130,10 +130,10 @@ dialog h2{font-size:20px;margin-bottom:12px}
 dialog .row{display:flex;gap:8px;margin-top:14px}
 dialog .row>*{flex:1}
 input[type=range]{accent-color:var(--accent);width:100%}
-.puck{width:48px;height:48px;display:grid;place-items:center}
+.puck{width:60px;height:60px;display:grid;place-items:center}
 .puck .halo{position:absolute;inset:6px;border-radius:50%;background:rgba(95,211,154,.22);animation:pulse 2.4s ease-out infinite}
-.puck .dot{width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px var(--good),0 2px 8px rgba(0,0,0,.45)}
-.puck .arrow{display:none;width:40px;height:40px;filter:drop-shadow(0 3px 6px rgba(0,0,0,.5))}
+.puck .dot{width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px var(--good),0 2px 8px rgba(0,0,0,.45)}
+.puck .arrow{display:none;width:50px;height:50px;filter:drop-shadow(0 3px 6px rgba(0,0,0,.5))}
 .puck.heading .dot{display:none}
 .puck.heading .arrow{display:block}
 .puck.heading .halo{inset:2px;background:rgba(95,211,154,.18)}
@@ -345,6 +345,8 @@ input[type=range]{accent-color:var(--accent);width:100%}
   <label class="set-row">Fizetős utak kerülése <input type="checkbox" id="av-toll"></label>
   <label class="set-row">Autópálya kerülése <input type="checkbox" id="av-motorway"></label>
   <label class="set-row">Figyelmeztetés gyorshajtásnál <input type="checkbox" id="speed-warn"></label>
+  <label class="set-row">Látszódjak másoknak <input type="checkbox" id="share-pos"></label>
+  <p class="muted" style="margin:-4px 0 0;font-size:12.5px;line-height:1.45">Vezetés közben névtelenül látjátok egymást 10 km-en belül. Az indulás és a cél 500 m-es körzetében nem küldöm a helyed, és a szerver 5 perc után törli.</p>
   <label class="muted" style="display:flex;flex-direction:column;gap:8px;font-size:14px;margin-top:16px">Forgalmi adat (TomTom API-kulcs)
     <input id="tt-key" type="text" autocomplete="off" spellcheck="false" placeholder="Saját kulcs (nem kötelező)" style="height:46px;border-radius:12px;border:none;background:var(--surface);padding:0 12px;font-size:15px;color:var(--ink)">
   </label>

@@ -228,3 +228,6 @@ async function rpc(name, body) {
 }
 export const reportShared = (p) => rpc('report_pothole', { p_lat: p.lat, p_lng: p.lng, p_severity: p.severity, p_source: p.source }).then((r) => (r && r.id ? fromRow(r) : null));
 export const voteShared = (id, still) => rpc('vote_pothole', { p_id: id, p_still: still });
+// Other OnWay drivers: send our position, and get the others within `km`.
+export const pingDriver = (id, p, heading, speed) => rpc('drivers_ping', { p_id: id, p_lat: p.lat, p_lng: p.lng, p_heading: heading ?? -1, p_speed: Math.max(0, Math.min(90, speed ?? 0)) }).catch(() => {});
+export const nearDrivers = (id, p, km) => rpc('drivers_near', { p_id: id, p_lat: p.lat, p_lng: p.lng, p_km: km });
